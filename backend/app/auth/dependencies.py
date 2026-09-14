@@ -11,17 +11,37 @@ logger = logging.getLogger(__name__)
 
 
 async def get_current_user_from_session(request: Request, db: AsyncClient) -> Optional[User]:
-    """Retrieve currently authenticated user from Starlette session cookie via Firestore."""
+    """Retrieve currently authenticated user from Starlette session cookie or X-User-Email header via Firestore."""
     email = request.session.get("email") or request.session.get("user_id")
+    if not email:
+        email = request.headers.get("X-User-Email")
     if not email:
         return None
 
     email = email.lower().strip()
-    snap = await db.collection("users").document(email).get()
-    if not snap.exists:
-        return None
 
-    return User.from_dict(snap.to_dict() or {}, doc_id=email)
+    # Fast path: If signed session cookie already contains verified roles and email
+    session_roles = request.session.get("roles")
+    if session_roles is not None:
+        return User(
+            email=email,
+            display_name=request.session.get("display_name") or email.split("@")[0],
+            roles=session_roles,
+            is_active=request.session.get("is_active", True),
+        )
+
+    try:
+        user_ref = db.collection("users").document(email)
+        snap = user_ref.get()
+        if hasattr(snap, "__await__"):
+            snap = await snap
+        if not getattr(snap, "exists", False):
+            return None
+        data = snap.to_dict() if callable(getattr(snap, "to_dict", None)) else {}
+        return User.from_dict(data or {}, doc_id=email)
+    except Exception as e:
+        logger.warning(f"Error fetching user '{email}': {e}")
+        return None
 
 
 async def get_current_user(

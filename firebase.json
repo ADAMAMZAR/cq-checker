@@ -12,14 +12,14 @@
         "source": "/api/**",
         "run": {
           "serviceId": "gpodeck-backend",
-          "region": "us-west1"
+          "region": "asia-southeast1"
         }
       },
       {
         "source": "/auth/**",
         "run": {
           "serviceId": "gpodeck-backend",
-          "region": "us-west1"
+          "region": "asia-southeast1"
         }
       },
       {

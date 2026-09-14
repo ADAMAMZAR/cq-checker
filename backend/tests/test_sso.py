@@ -133,7 +133,7 @@ async def test_require_role_dependency_denied():
 
 
 def test_admin_user_api_endpoint_routing():
-    """Test that /api/admin/users route is correctly registered in FastAPI app."""
+    """Test that /api/admin/users route is correctly registered in FastAPI app and allows admin."""
     mock_db = MagicMock()
 
     async def empty_stream():
@@ -141,6 +141,15 @@ def test_admin_user_api_endpoint_routing():
             yield None
 
     mock_db.collection.return_value.stream = empty_stream
+
+    mock_user_snap = MagicMock()
+    mock_user_snap.exists = True
+    mock_user_snap.to_dict.return_value = {
+        "email": "test.admin@gamuda.com.my",
+        "roles": ["admin"],
+        "is_active": True,
+    }
+    mock_db.collection.return_value.document.return_value.get.return_value = mock_user_snap
 
     async def override_get_db():
         return mock_db
@@ -157,6 +166,139 @@ def test_admin_user_api_endpoint_routing():
         )
         assert response.status_code == 200
         assert "users" in response.json()
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+
+
+def test_database_tables_rbac_admin_allowed():
+    """Test that /api/db/tables allows users with 'admin' role."""
+    mock_db = MagicMock()
+    mock_user_snap = MagicMock()
+    mock_user_snap.exists = True
+    mock_user_snap.to_dict.return_value = {
+        "email": "admin.user@gamuda.com.my",
+        "roles": ["admin"],
+        "is_active": True,
+    }
+    mock_db.collection.return_value.document.return_value.get.return_value = mock_user_snap
+
+    async def override_get_db():
+        return mock_db
+
+    app.dependency_overrides[get_db] = override_get_db
+    try:
+        with patch("app.services.database_inspector.list_tables", new_callable=AsyncMock) as mock_list:
+            mock_list.return_value = [{"name": "vendors", "label": "Vendors", "count": 10}]
+            client = TestClient(app)
+            response = client.get(
+                "/api/db/tables",
+                headers={
+                    "X-Internal-Secret": settings.internal_api_secret,
+                    "X-User-Email": "admin.user@gamuda.com.my",
+                },
+            )
+            assert response.status_code == 200
+            assert response.json() == [{"name": "vendors", "label": "Vendors", "count": 10}]
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+
+
+def test_database_tables_rbac_gpo_admin_denied():
+    """Test that /api/db/tables rejects users with 'gpo_admin' role (403 Forbidden)."""
+    mock_db = MagicMock()
+    mock_user_snap = MagicMock()
+    mock_user_snap.exists = True
+    mock_user_snap.to_dict.return_value = {
+        "email": "gpo.admin@gamuda.com.my",
+        "roles": ["gpo_admin"],
+        "is_active": True,
+    }
+    mock_db.collection.return_value.document.return_value.get.return_value = mock_user_snap
+
+    async def override_get_db():
+        return mock_db
+
+    app.dependency_overrides[get_db] = override_get_db
+    try:
+        client = TestClient(app)
+        response = client.get(
+            "/api/db/tables",
+            headers={
+                "X-Internal-Secret": settings.internal_api_secret,
+                "X-User-Email": "gpo.admin@gamuda.com.my",
+            },
+        )
+        assert response.status_code == 403
+        assert "Insufficient permissions" in response.json()["detail"]
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+
+
+def test_admin_users_rbac_gpo_admin_allowed():
+    """Test that /api/admin/users allows users with 'gpo_admin' role."""
+    mock_db = MagicMock()
+
+    async def empty_stream():
+        if False:
+            yield None
+
+    mock_db.collection.return_value.stream = empty_stream
+
+    mock_user_snap = MagicMock()
+    mock_user_snap.exists = True
+    mock_user_snap.to_dict.return_value = {
+        "email": "gpo.admin@gamuda.com.my",
+        "roles": ["gpo_admin"],
+        "is_active": True,
+    }
+    mock_db.collection.return_value.document.return_value.get.return_value = mock_user_snap
+
+    async def override_get_db():
+        return mock_db
+
+    app.dependency_overrides[get_db] = override_get_db
+    try:
+        client = TestClient(app)
+        response = client.get(
+            "/api/admin/users",
+            headers={
+                "X-Internal-Secret": settings.internal_api_secret,
+                "X-User-Email": "gpo.admin@gamuda.com.my",
+            },
+        )
+        assert response.status_code == 200
+        assert "users" in response.json()
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+
+
+def test_admin_users_rbac_standard_user_denied():
+    """Test that /api/admin/users rejects standard users (403 Forbidden)."""
+    mock_db = MagicMock()
+    mock_user_snap = MagicMock()
+    mock_user_snap.exists = True
+    mock_user_snap.to_dict.return_value = {
+        "email": "standard.user@gamuda.com.my",
+        "roles": ["user"],
+        "is_active": True,
+    }
+    mock_db.collection.return_value.document.return_value.get.return_value = mock_user_snap
+
+    async def override_get_db():
+        return mock_db
+
+    app.dependency_overrides[get_db] = override_get_db
+    try:
+        client = TestClient(app)
+        response = client.get(
+            "/api/admin/users",
+            headers={
+                "X-Internal-Secret": settings.internal_api_secret,
+                "X-User-Email": "standard.user@gamuda.com.my",
+            },
+        )
+        assert response.status_code == 403
+        assert "Insufficient permissions" in response.json()["detail"]
     finally:
         app.dependency_overrides.pop(get_db, None)
 

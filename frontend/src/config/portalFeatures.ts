@@ -61,9 +61,8 @@ export const PORTAL_FEATURES: PortalModule[] = [
     subtitle: "Event Document Center",
     description: "Issue and generate official E-Auction Event Information documents & lot structures.",
     icon: IconGavel,
-    anchor: "/auction",
-    isExternal: false,
-    routePath: "/auction",
+    anchor: "https://gamuda.link/eauction",
+    isExternal: true,
   },
 ];
 

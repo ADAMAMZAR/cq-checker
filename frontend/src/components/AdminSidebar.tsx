@@ -3,18 +3,11 @@
 import { useState } from "react";
 import Link from "next/link";
 import {
-  IconCoin,
   IconDatabase,
-  IconSchema,
-  IconPlaylist,
-  IconUpload,
   IconArrowLeft,
   IconMenu2,
   IconX,
   IconChevronRight,
-  IconTable,
-  IconFlask,
-  IconSparkles,
   IconUsers,
 } from "@tabler/icons-react";
 
@@ -25,17 +18,18 @@ export type AdminTab =
 interface AdminSidebarProps {
   active: AdminTab;
   onChange: (tab: AdminTab) => void;
+  canAccessDatabase?: boolean;
 }
 
-const tabs: { key: AdminTab; label: string; icon: typeof IconDatabase }[] = [
-  { key: "users", label: "User Management", icon: IconUsers },
-  { key: "database", label: "Database", icon: IconDatabase },
-];
-
-export default function AdminSidebar({ active, onChange }: AdminSidebarProps) {
+export default function AdminSidebar({ active, onChange, canAccessDatabase = true }: AdminSidebarProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
+
+  const tabs: { key: AdminTab; label: string; icon: typeof IconDatabase }[] = [
+    { key: "users", label: "User Management", icon: IconUsers },
+    ...(canAccessDatabase ? [{ key: "database" as AdminTab, label: "Database", icon: IconDatabase }] : []),
+  ];
 
   const expanded = !isCollapsed || isHovered;
 

@@ -7,13 +7,17 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from google.cloud.firestore_v1.async_client import AsyncClient
 from pydantic import BaseModel, EmailStr
 
+from app.auth.dependencies import require_role
 from app.auth.routes import format_login_timestamp
 from app.core.limiter import limiter
 from app.db.session import get_db
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(tags=["Admin — User Management"])
+router = APIRouter(
+    tags=["Admin — User Management"],
+    dependencies=[Depends(require_role("admin", "gpo_admin", "all"))],
+)
 
 
 class UserRoleUpdateSchema(BaseModel):

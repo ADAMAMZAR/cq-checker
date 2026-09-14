@@ -1,12 +1,13 @@
 import logging
 from typing import Optional
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
+from app.auth.dependencies import require_role
 from app.core.limiter import limiter
 from app.services import database_inspector
 
 logger = logging.getLogger(__name__)
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_role("admin", "all"))])
 
 
 # ── Read-only & Editor Database Grid Browser ──────────────────────────────────

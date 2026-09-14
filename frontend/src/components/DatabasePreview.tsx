@@ -8,6 +8,7 @@ import {
   IconRefresh,
   IconEraser,
   IconX,
+  IconShieldLock,
 } from "@tabler/icons-react";
 import type { DbTableMeta, DbTableData } from "@/types";
 import {
@@ -16,6 +17,7 @@ import {
   updateDbCell,
   deleteDbRow,
 } from "@/lib/api";
+import { useAuth } from "@/context/AuthContext";
 
 import type { EditingCell, ExpandedCell, ConfirmDeleteState } from "./database-preview/types";
 import TableListSidebar from "./database-preview/sidebar/TableListSidebar";
@@ -27,6 +29,9 @@ import ConfirmDeleteModal from "./database-preview/modals/ConfirmDeleteModal";
 const PAGE_SIZE = 100;
 
 export default function DatabasePreview() {
+  const { session } = useAuth();
+  const canAccessDatabase = session?.roles?.some((r) => ["admin", "all"].includes(r)) ?? false;
+
   const [tables, setTables] = useState<DbTableMeta[]>([]);
   const [tablesLoading, setTablesLoading] = useState(true);
   const [selectedTable, setSelectedTable] = useState<string | null>(null);
@@ -51,6 +56,7 @@ export default function DatabasePreview() {
   const fetched = useRef(false);
 
   const loadTables = useCallback(async (force = false) => {
+    if (!canAccessDatabase) return;
     setTablesLoading(true);
     try {
       const list = await fetchDbTables(force);
@@ -60,14 +66,29 @@ export default function DatabasePreview() {
     } finally {
       setTablesLoading(false);
     }
-  }, []);
+  }, [canAccessDatabase]);
 
   useEffect(() => {
+    if (!canAccessDatabase) return;
     if (!fetched.current) {
       fetched.current = true;
       loadTables();
     }
-  }, [loadTables]);
+  }, [loadTables, canAccessDatabase]);
+
+  if (!canAccessDatabase) {
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
+        <div className="w-14 h-14 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-500 mb-4">
+          <IconShieldLock className="w-7 h-7" />
+        </div>
+        <h3 className="text-base font-bold text-[var(--heading-color)] mb-1">Access Restricted</h3>
+        <p className="text-xs text-[var(--text-secondary)] max-w-sm">
+          The Database Browser is restricted to System Administrators only. GPO Admins are authorized for User Management only.
+        </p>
+      </div>
+    );
+  }
 
   const loadTableData = useCallback(
     async (table: string, offset: number, searchStr?: string) => {
