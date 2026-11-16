@@ -177,7 +177,11 @@ export default function SupplierAudit({ onNavigateToRegistry }: SupplierAuditPro
   // Filter questions matching rule: certified === true AND attachment != null
   const certifiedQuestionsWithAttachments = useMemo(() => {
     if (!answersData) return [];
-    const rawQna = answersData.qna_data || answersData;
+    // Raw Ariba questionnaire JSON; the answer list key varies by questionnaire version.
+    type AribaAnswer = { certificateData?: { certified?: boolean; attachment?: { fileName?: string; id?: string } } };
+    type AribaVersion = { questionAnswer?: AribaAnswer[]; answers?: AribaAnswer[]; answersList?: AribaAnswer[] };
+    type AribaQna = { _embedded?: AribaQna; versionAnswersList?: AribaVersion[] };
+    const rawQna = (answersData.qna_data || answersData) as AribaQna;
     const embedded = rawQna?._embedded || rawQna;
     const versionList = embedded?.versionAnswersList || [];
 

@@ -15,28 +15,10 @@ import {
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { testIngestDocument, commitIngestPages } from "@/lib/api";
-
-interface TestPageResult {
-  page_number: number;
-  markdown: string;
-  in_tokens: number;
-  out_tokens: number;
-  cost_usd: number;
-  exists_in_db: boolean;
-  db_content_preview?: string | null;
-  committed?: boolean;
-}
-
-interface TestData {
-  filename: string;
-  title: string;
-  total_pdf_pages: number;
-  mode: "single" | "all";
-  results: TestPageResult[];
-  total_in_tokens: number;
-  total_out_tokens: number;
-  total_cost_usd: number;
-}
+import type {
+  TestIngestPageResult as TestPageResult,
+  TestIngestDocumentResult as TestData,
+} from "@/lib/api";
 
 export default function IngestTestPlayground() {
   const [file, setFile] = useState<File | null>(null);

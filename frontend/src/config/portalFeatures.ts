@@ -34,8 +34,9 @@ export const PORTAL_FEATURES: PortalModule[] = [
     subtitle: "AI Assistant",
     description: "SAP Ariba Procurement Assistant for Vendor Onboarding and Sourcing.",
     icon: IconRobot,
-    anchor: "https://notebook.google.com/notebook/4bf27118-ca6c-413b-ba77-17b381d3679a?pli=1",
-    isExternal: true,
+    anchor: "/assistant",
+    isExternal: false,
+    routePath: "/assistant",
   },
   {
     id: "supplier_visibility",
@@ -52,8 +53,9 @@ export const PORTAL_FEATURES: PortalModule[] = [
     subtitle: "Audit Registry Engine",
     description: "Manage, update, and resolve supplier certificate data and audit findings.",
     icon: IconCertificate,
-    anchor: "https://chromewebstore.google.com/detail/lhcookcbhcmgbohajfncncpcihdjnjbo?utm_source=item-share-cb",
-    isExternal: true,
+    anchor: "/checker/?tab=audit",
+    isExternal: false,
+    routePath: "/checker/?tab=audit",
   },
   {
     id: "e_auction_generator",

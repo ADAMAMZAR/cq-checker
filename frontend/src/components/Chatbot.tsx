@@ -150,7 +150,7 @@ export default function Chatbot({ onGoHome }: ChatbotProps = {}) {
       page: 1,
       title: doc.title,
       documentId: doc.id,
-      contentType: (doc as Record<string, unknown>).content_type as string | undefined || "",
+      contentType: doc.content_type || "",
     });
   }, []);
 
@@ -161,14 +161,7 @@ export default function Chatbot({ onGoHome }: ChatbotProps = {}) {
       .then((res) => {
         if (!res.messages?.length) return;
         setMessages(
-          res.messages.map((m: {
-            role: string;
-            created_at?: string;
-            content: string;
-            sources?: ChatSource[];
-            id?: string;
-            feedback_rating?: FeedbackRating;
-          }) => ({
+          res.messages.map((m) => ({
             id: `${m.role}-${m.created_at ?? Date.now()}`,
             sender: m.role === "user" ? "user" : "ai",
             text: m.content,

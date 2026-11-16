@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { fetchDocumentContent } from "@/lib/api";
+import { authFetch, fetchDocumentContent } from "@/lib/api";
 import { IconFileText, IconLoader2 } from "@tabler/icons-react";
 
 interface MarkdownViewerProps {

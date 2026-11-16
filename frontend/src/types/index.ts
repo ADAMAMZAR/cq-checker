@@ -210,7 +210,14 @@ export interface ChatResponse {
 
 export interface ChatHistoryResponse {
   session_id: string;
-  messages: { role: string; content: string; created_at?: string | null }[];
+  messages: {
+    id?: string;
+    role: string;
+    content: string;
+    sources?: ChatSource[];
+    created_at?: string | null;
+    feedback_rating?: FeedbackRating | null;
+  }[];
 }
 
 export interface ChatStreamDone {
@@ -272,6 +279,7 @@ export interface DocumentSummary {
   child_count?: number;
   folder_id?: string | null;
   folder_name?: string | null;
+  content_type?: string | null;
   created_at?: string | null;
 }
 

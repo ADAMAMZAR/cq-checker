@@ -175,13 +175,13 @@ export interface UpdateDocumentRegionResult {
 }
 
 export interface DocumentContentResult {
-  document_id: string;
-  filename: string;
+  id: string;
   title: string;
-  content?: string;
-  markdown?: string;
-  pages?: Array<{ page_number: number; markdown: string }>;
-  [key: string]: unknown;
+  file_url: string;
+  region?: string | null;
+  content_type: string;
+  page_count: number;
+  pages: Array<{ page_number: number; content: string }>;
 }
 
 export interface RetrievalTestPayload {
@@ -228,13 +228,26 @@ export interface DownloadAribaAttachmentsResult {
   [key: string]: unknown;
 }
 
+export interface TestIngestPageResult {
+  page_number: number;
+  markdown: string;
+  in_tokens: number;
+  out_tokens: number;
+  cost_usd: number;
+  exists_in_db: boolean;
+  db_content_preview?: string | null;
+  committed?: boolean;
+}
+
 export interface TestIngestDocumentResult {
-  status: string;
   filename: string;
-  title?: string;
-  total_pages?: number;
-  pages?: Array<{ page_number: number; markdown: string }>;
-  [key: string]: unknown;
+  title: string;
+  total_pdf_pages: number;
+  mode: "single" | "all";
+  results: TestIngestPageResult[];
+  total_in_tokens: number;
+  total_out_tokens: number;
+  total_cost_usd: number;
 }
 
 export interface CommitIngestPagesResult {
