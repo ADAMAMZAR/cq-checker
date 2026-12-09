@@ -18,7 +18,7 @@ class TestSettingsDefaults:
         for key in [
             "NEON_DATABASE_URL", "GEMINI_API_KEY", "MINIMAX_API_KEY",
             "UPLOAD_DIR",
-            "SUPABASE_URL", "SUPABASE_KEY", "VERTEX_PROJECT", "VERTEX_LOCATION",
+            "SUPABASE_URL", "SUPABASE_KEY",
         ]:
             monkeypatch.delenv(key, raising=False)
         from app.config import Settings
@@ -48,8 +48,6 @@ class TestSettingsDefaults:
         s = self._fresh_settings(monkeypatch)
         assert hasattr(s, "supabase_url")
         assert hasattr(s, "supabase_key")
-        assert hasattr(s, "vertex_project")
-        assert hasattr(s, "vertex_location")
 
     def test_upload_dir_default(self, monkeypatch):
         s = self._fresh_settings(monkeypatch)

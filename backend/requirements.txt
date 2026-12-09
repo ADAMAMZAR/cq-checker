@@ -1,32 +1,26 @@
 # ── Core ──────────────────────────────────────────────────────────
-fastapi==0.141.1
-uvicorn==0.52.1
-pydantic>=2.13.4,<3.0.0
-pydantic-settings>=2.14.2
-python-multipart==0.0.32
-python-dotenv==1.2.2
-requests==2.34.2
+fastapi
+uvicorn
+pydantic
+pydantic-settings
+python-multipart
+python-dotenv
+requests
 pydantic[email]
 
-# ── SSO (Microsoft Entra ID) ────────────────────────────────
-authlib==1.7.2
-itsdangerous==2.2.0
-
 # ── Database (Neon / pgvector) ───────────────────────────────────
-asyncpg==0.31.0
-sqlalchemy[asyncio]==2.0.31
-alembic==1.19.0
-pgvector==0.5.0
+asyncpg
+sqlalchemy[asyncio]
+alembic
+pgvector
 
 # ── Storage (GCS — activated in Phase 8) ────────────────────────
-google-cloud-storage==3.10.0
-
+google-cloud-storage
 # ── AI Providers ─────────────────────────────────────────────────
-google-genai==2.16.0
-google-cloud-aiplatform==1.163.0
-pymupdf==1.26.0
+google-genai
+pymupdf
 
 # ── Testing ──────────────────────────────────────────────────────
-pytest==8.4.2
-pytest-asyncio==1.4.0
-httpx==0.28.1
+pytest
+pytest-asyncio
+httpx

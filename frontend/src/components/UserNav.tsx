@@ -3,9 +3,6 @@
 import { useEffect, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import {
-  IconBrandWindows,
-  IconLogout,
-  IconLoader2,
   IconChevronDown,
   IconSettings,
   IconWorld,
@@ -14,8 +11,6 @@ import {
   IconX,
   IconCheck,
 } from "@tabler/icons-react";
-import { checkAuthSession, loginWithEntra, logoutFromEntra, UserSession } from "@/lib/auth";
-import { setStoredUserEmail } from "@/lib/securityStore";
 import {
   SUPPORTED_LOCALES,
   SupportedLocale,
@@ -29,7 +24,7 @@ import { useAuth } from "@/context/AuthContext";
 export default function UserNav() {
   const router = useRouter();
   const { theme, setTheme } = useTheme();
-  const { session, isAuthenticated, loading } = useAuth();
+  const { session } = useAuth();
 
   const [isDropdownOpen, setIsDropdownOpen] = useState<boolean>(false);
   const [showLanguageModal, setShowLanguageModal] = useState<boolean>(false);
@@ -64,31 +59,7 @@ export default function UserNav() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  if (loading) {
-    return (
-      <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] text-xs font-medium shadow-sm">
-        <IconLoader2 className="w-4 h-4 animate-spin text-[var(--accent-primary-text)]" />
-        <span>Checking auth...</span>
-      </div>
-    );
-  }
-
-  if (!isAuthenticated || !session) {
-    return (
-      <button
-        type="button"
-        onClick={loginWithEntra}
-        className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl border border-[#0078d4]/40 bg-[#0078d4]/10 hover:bg-[#0078d4]/20 text-[#0078d4] dark:text-[#50e6ff] text-xs font-semibold transition-all shadow-sm cursor-pointer"
-        title="Sign in with corporate Microsoft Entra ID"
-      >
-        <IconBrandWindows className="w-4 h-4" />
-        <span>Sign in with Microsoft</span>
-      </button>
-    );
-  }
-
-  const primaryRole = session.roles?.[0] || "user";
-  const isAdmin = session.roles?.some((r) => ["admin", "gpo_admin", "all"].includes(r)) ?? false;
+  const isAdmin = session?.roles?.some((r) => ["admin", "gpo_admin", "all"].includes(r)) ?? true;
 
   const currentLocaleObj =
     SUPPORTED_LOCALES.find((l) => l.code === activeLocale) || SUPPORTED_LOCALES[0];
@@ -115,7 +86,7 @@ export default function UserNav() {
       >
         <div className="flex flex-col items-start text-left leading-tight">
           <span className="text-xs font-bold text-[var(--heading-color)] group-hover:text-[var(--accent-primary-text)] transition-colors truncate max-w-[120px] sm:max-w-[150px]">
-            {session.display_name || session.email}
+            {session?.display_name || "Settings"}
           </span>
         </div>
         <IconChevronDown
@@ -131,11 +102,13 @@ export default function UserNav() {
           <div className="p-3.5 bg-[var(--bg-elevated)] flex items-center gap-3">
             <div className="overflow-hidden leading-tight">
               <h4 className="text-xs font-bold text-[var(--heading-color)] truncate">
-                {session.display_name || "Gamuda Employee"}
+                {session?.display_name || "Portal Settings"}
               </h4>
-              <p className="text-[11px] text-[var(--text-secondary)] truncate font-mono">
-                {session.email}
-              </p>
+              {session?.email && (
+                <p className="text-[11px] text-[var(--text-secondary)] truncate font-mono">
+                  {session.email}
+                </p>
+              )}
             </div>
           </div>
 
@@ -197,21 +170,6 @@ export default function UserNav() {
               <span className="text-[11px] font-medium text-[var(--text-tertiary)] capitalize bg-[var(--bg-elevated)] px-2 py-0.5 rounded-lg border border-[var(--border-subtle)]">
                 {theme} Mode
               </span>
-            </button>
-          </div>
-
-          {/* Sign Out Option */}
-          <div className="p-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                setIsDropdownOpen(false);
-                logoutFromEntra();
-              }}
-              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer"
-            >
-              <IconLogout className="w-4 h-4" />
-              <span>Sign Out</span>
             </button>
           </div>
         </div>

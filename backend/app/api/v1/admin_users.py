@@ -45,7 +45,7 @@ async def list_users(db: AsyncSession = Depends(get_db)):
             "is_active": u.is_active,
             "last_login_at": to_malaysia(u.last_login_at).strftime("%d/%m/%Y, %H:%M:%S") if u.last_login_at else None,
             "created_at": to_malaysia(u.created_at).strftime("%d/%m/%Y, %H:%M:%S") if u.created_at else None,
-            "status": "Active (SSO Linked)" if u.sso_subject else "Pre-seeded (Pending Login)",
+            "status": "Active" if u.is_active else "Inactive",
         })
 
     # Available system roles

@@ -143,7 +143,7 @@ export default function UserManagement() {
             User & Role Pre-Seeding Management
           </h2>
           <p className="text-xs text-[var(--text-secondary)] mt-1">
-            Pre-seed employee emails and assign application roles in your database. When users log in via Microsoft SSO, their assigned roles are linked automatically.
+            Manage employee emails and assign application roles in your database.
           </p>
         </div>
 
@@ -184,7 +184,7 @@ export default function UserManagement() {
             <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-page)] text-[var(--text-secondary)] font-semibold">
               <th className="py-3 px-4">User</th>
               <th className="py-3 px-4">Assigned Roles</th>
-              <th className="py-3 px-4">SSO Status</th>
+              <th className="py-3 px-4">Status</th>
               <th className="py-3 px-4">Last Login</th>
               <th className="py-3 px-4 text-right">Actions</th>
             </tr>
@@ -236,14 +236,14 @@ export default function UserManagement() {
                     </div>
                   </td>
                   <td className="py-3 px-4">
-                    {u.sso_subject ? (
+                    {u.is_active ? (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-500 text-[10px] font-semibold border border-emerald-500/20">
                         <IconUserCheck className="w-3 h-3" />
-                        <span>Active (SSO)</span>
+                        <span>Active</span>
                       </span>
                     ) : (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-500 text-[10px] font-semibold border border-amber-500/20">
-                        <span>Pre-seeded (Pending Login)</span>
+                        <span>Inactive</span>
                       </span>
                     )}
                   </td>
@@ -294,7 +294,7 @@ export default function UserManagement() {
               Pre-seed User & Assign Role
             </h3>
             <p className="text-xs text-[var(--text-secondary)] mb-6">
-              Enter the corporate email and select the role to grant. When this employee logs in via Microsoft SSO, their account will link automatically.
+              Enter the corporate email and select the role to grant.
             </p>
 
             <form onSubmit={handleCreateUser} className="space-y-4">

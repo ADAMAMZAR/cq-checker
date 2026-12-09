@@ -42,7 +42,7 @@ export default function LandingPage() {
     loadRoles();
   }, []);
 
-  // Filter features based on live SSO RBAC role permissions
+  // Filter features based on RBAC role permissions
   const visibleFeatures = useMemo(() => {
     return PORTAL_FEATURES.filter((item) =>
       isFeatureAllowedForRole(item.id, userRoles, roles)

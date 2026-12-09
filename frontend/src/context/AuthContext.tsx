@@ -1,8 +1,15 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
-import { checkAuthSession, UserSession } from "@/lib/auth";
-import { setStoredUserEmail } from "@/lib/securityStore";
+import React, { createContext, useContext } from "react";
+
+export interface UserSession {
+  id: string;
+  email: string;
+  display_name: string;
+  roles: string[];
+  is_active?: boolean;
+  last_login_at?: string | null;
+}
 
 interface AuthContextType {
   session: UserSession | null;
@@ -11,69 +18,31 @@ interface AuthContextType {
   refreshAuth: () => Promise<void>;
 }
 
+const DEFAULT_SESSION: UserSession = {
+  id: "local-user",
+  email: "",
+  display_name: "Portal User",
+  roles: ["admin"],
+  is_active: true,
+};
+
 const AuthContext = createContext<AuthContextType>({
-  session: null,
-  isAuthenticated: false,
-  loading: true,
-  refreshAuth: async () => { },
+  session: DEFAULT_SESSION,
+  isAuthenticated: true,
+  loading: false,
+  refreshAuth: async () => {},
 });
 
 export const UNAUTHORIZED_EVENT = "gpo-unauthorized-session-event";
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [session, setSession] = useState<UserSession | null>(null);
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
-  const [loading, setLoading] = useState<boolean>(true);
-
-  const verifyAuth = useCallback(async (isBackground = false) => {
-    // Only show loading spinner on initial cold mount, background checks run silently
-    if (!isBackground && loading) {
-      setLoading(true);
-    }
-    try {
-      const res = await checkAuthSession();
-      setIsAuthenticated(res.authenticated);
-      setSession(res.user);
-
-      if (res.authenticated && res.user) {
-        if (res.user.email) setStoredUserEmail(res.user.email);
-      } else {
-        setStoredUserEmail("");
-      }
-    } catch (err) {
-      console.error("Auth verification error:", err);
-      setIsAuthenticated(false);
-      setSession(null);
-      setStoredUserEmail("");
-    } finally {
-      setLoading(false);
-    }
-  }, [loading]);
-
-  useEffect(() => {
-    verifyAuth(false);
-
-    // Auto-invalidate session if API responds with 401 Unauthorized
-    const handleUnauthorized = () => {
-      setIsAuthenticated(false);
-      setSession(null);
-      setStoredUserEmail("");
-    };
-
-    window.addEventListener(UNAUTHORIZED_EVENT, handleUnauthorized);
-
-    return () => {
-      window.removeEventListener(UNAUTHORIZED_EVENT, handleUnauthorized);
-    };
-  }, [verifyAuth]);
-
   return (
     <AuthContext.Provider
       value={{
-        session,
-        isAuthenticated,
-        loading,
-        refreshAuth: () => verifyAuth(false),
+        session: DEFAULT_SESSION,
+        isAuthenticated: true,
+        loading: false,
+        refreshAuth: async () => {},
       }}
     >
       {children}

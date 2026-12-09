@@ -51,8 +51,6 @@ The API will be available at `http://localhost:8000`.
 | `GEMINI_EMBEDDING_DIM` | Embedding output dimension | `1536` |
 | `SUPABASE_URL` | ⚠️ Deprecated — read-only historical files | — |
 | `SUPABASE_KEY` | ⚠️ Deprecated — read-only historical files | — |
-| `VERTEX_PROJECT` | ⚠️ Deprecated — migration only | — |
-| `VERTEX_LOCATION` | ⚠️ Deprecated — migration only | `us-central1` |
 | `UPLOAD_DIR` | Local file upload directory (dev) | `uploads` |
 
 ## API Endpoints

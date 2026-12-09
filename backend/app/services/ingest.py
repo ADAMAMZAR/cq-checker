@@ -7,7 +7,7 @@ Runs blocking HTTP/CPU work in threads so it can be awaited from async routes.
 import asyncio
 import hashlib
 import logging
-from typing import Optional
+from typing import List, Optional
 from uuid import UUID
 
 from app.config import settings

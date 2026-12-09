@@ -4,6 +4,7 @@ import os
 import time
 import uuid
 from datetime import datetime, timezone
+from typing import Optional
 
 from sqlalchemy import (
     Column,
@@ -172,7 +173,7 @@ class User(Base):
     display_name = Column(String(255), nullable=True)
     role = Column(String(50), nullable=False, default="employee")
     sso_subject = Column(String(255), nullable=True, unique=True, index=True)
-    sso_provider = Column(String(50), nullable=True, default="entra")
+    sso_provider = Column(String(50), nullable=True)
     sso_tenant_id = Column(String(100), nullable=True)
     last_login_at = Column(DateTime(timezone=True), nullable=True)
     is_active = Column(Boolean, nullable=False, default=True)
