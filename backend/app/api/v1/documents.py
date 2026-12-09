@@ -25,6 +25,7 @@ from app.services.ingest import (
     ingest_document,
     test_ingest_document,
 )
+from app.services.page_enrichment import normalize_regions
 from app.services.rag import pipeline_v2
 from app.services.rag.scope import REGION_ORDER
 from app.services.region_router import classify_query_intent
@@ -33,13 +34,26 @@ from app.services.timezones import to_malaysia
 router = APIRouter()
 
 
+def _parse_regions(value) -> Optional[List[str]]:
+    """Regions from a form field (comma-separated) or a JSON list; None when not given."""
+    if value is None or value == "" or value == []:
+        return None
+    items = value if isinstance(value, list) else str(value).split(",")
+    try:
+        return normalize_regions([str(i) for i in items if str(i).strip()])
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
 @router.post("/api/documents/upload", response_model=DocumentIngestResult, tags=["Document Ingestion / RAG"])
 @router.post("/api/documents/upload/", response_model=DocumentIngestResult, tags=["Document Ingestion / RAG"])
 async def upload_document(
     file: UploadFile = File(...),
     title: Optional[str] = Form(None),
     overwrite: bool = Form(True),
+    regions: Optional[str] = Form(None),
 ):
+    chosen = _parse_regions(regions)
     file_bytes = await file.read()
     if not file_bytes:
         raise HTTPException(status_code=400, detail="Uploaded file cannot be empty.")
@@ -53,7 +67,7 @@ async def upload_document(
         r"\.(pdf|pptx|docx|doc|ppt|xlsx|xls|png|jpg|jpeg|txt|md)$", "", raw_title, flags=re.IGNORECASE
     ).strip() or raw_title
 
-    result = await ingest_document(file_bytes, doc_title, filename, content_type, overwrite=overwrite)
+    result = await ingest_document(file_bytes, doc_title, filename, content_type, overwrite=overwrite, regions=chosen)
     if result.status == "failed":
         raise HTTPException(status_code=502, detail=result.message)
     return DocumentIngestResult(**result.to_dict())
@@ -64,7 +78,9 @@ async def upload_document(
 async def bulk_upload_documents(
     files: List[UploadFile] = File(...),
     overwrite: bool = Form(True),
+    regions: Optional[str] = Form(None),
 ):
+    chosen = _parse_regions(regions)
     if not files:
         raise HTTPException(status_code=400, detail="No files provided for bulk upload.")
 
@@ -82,7 +98,7 @@ async def bulk_upload_documents(
             "content_type": ctype,
         })
 
-    results = await bulk_ingest_documents(items, overwrite=overwrite)
+    results = await bulk_ingest_documents(items, overwrite=overwrite, regions=chosen)
     return [r.to_dict() for r in results]
 
 
@@ -123,7 +139,8 @@ async def commit_document_pages(payload: dict):
         raise HTTPException(status_code=400, detail="No pages provided for commit.")
 
     try:
-        res = await commit_ingest_pages(filename=filename, title=title, pages=pages)
+        res = await commit_ingest_pages(filename=filename, title=title, pages=pages,
+                                        regions=_parse_regions(payload.get("regions")))
         return res
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -146,6 +163,7 @@ async def list_documents(limit: int = 50, offset: int = 0):
                 title=doc.title,
                 file_url=doc.file_url,
                 region=doc.region or "GENERAL",
+                regions=list(doc.regions or []),
                 page_count=p_cnt,
                 parent_count=p_cnt,
                 child_count=p_cnt,
@@ -309,20 +327,23 @@ async def update_document_region(document_id: str, payload: UpdateDocumentRegion
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid document_id UUID.")
 
-    new_region = payload.region.upper().strip()
-    if new_region not in ("VN", "TW", "MY", "AU", "GENERAL"):
-        raise HTTPException(status_code=400, detail="Invalid region. Must be one of: VN, TW, MY, AU, GENERAL.")
+    chosen = payload.regions if payload.regions is not None else ([payload.region] if payload.region else None)
+    try:
+        regions = normalize_regions(chosen or [])
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
     factory = get_session_factory()
     async with factory() as session:
         doc_repo = DocumentRepository(session)
-        doc = await doc_repo.update_region(d_uuid, new_region)
+        doc = await doc_repo.update_regions(d_uuid, regions)
         if not doc:
             raise HTTPException(status_code=404, detail="Document not found.")
         return {
             "status": "success",
             "document_id": str(doc.id),
             "region": doc.region,
+            "regions": list(doc.regions or []),
         }
 
 

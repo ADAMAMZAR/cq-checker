@@ -7,6 +7,7 @@ no API key is configured (dev/test only — clearly marked).
 
 import hashlib
 import logging
+import time
 from typing import List
 
 import requests
@@ -81,3 +82,48 @@ def embed_texts(texts: List[str]) -> List[List[float]]:
 def embed_text(text: str) -> List[float]:
     vecs = embed_texts([text])
     return vecs[0] if vecs else []
+
+
+DOCUMENT_BATCH_SIZE = 8
+_RETRY_STATUSES = (429, 500, 503)
+
+
+def embed_documents(texts: List[str]) -> List[List[float]]:
+    """Embed page texts for the v2 index (taskType RETRIEVAL_DOCUMENT). Raises on any failure.
+
+    Unlike `embed_texts` there is no pseudo-vector fallback: a page with a fake vector would be
+    indexed and silently never match, so a failed embedding must fail the ingest instead.
+    """
+    if not texts:
+        return []
+    if not settings.gemini_api_key:
+        raise RuntimeError("GEMINI_API_KEY is not set; cannot embed documents.")
+    model, dim = settings.gemini_embedding_model, settings.gemini_embedding_dim
+    # The key goes in a header: exception texts quote the URL, and ingest errors are shown to the user.
+    url = EMBEDDING_ENDPOINT.format(model=model)
+    headers = {"x-goog-api-key": settings.gemini_api_key}
+    vectors: List[List[float]] = []
+    for start in range(0, len(texts), DOCUMENT_BATCH_SIZE):
+        batch = texts[start:start + DOCUMENT_BATCH_SIZE]
+        payload = {"requests": [
+            {"model": f"models/{model}", "content": {"parts": [{"text": t}]},
+             "outputDimensionality": dim, "taskType": "RETRIEVAL_DOCUMENT"}
+            for t in batch
+        ]}
+        for attempt in range(6):
+            try:
+                resp = requests.post(url, headers=headers, json=payload, timeout=90)
+            except requests.RequestException as e:
+                resp, failure = None, type(e).__name__
+            else:
+                if resp.status_code == 200:
+                    break
+                failure = f"HTTP {resp.status_code}"
+            if (resp is not None and resp.status_code not in _RETRY_STATUSES) or attempt == 5:
+                raise RuntimeError(f"Embedding failed: {failure}.")
+            time.sleep(min(30, 2 ** attempt))
+        got = [[float(v) for v in item.get("values", [])] for item in resp.json().get("embeddings", [])]
+        if len(got) != len(batch) or any(len(v) != dim for v in got):
+            raise RuntimeError("Embedding response has the wrong shape.")
+        vectors.extend(got)
+    return vectors

@@ -493,12 +493,14 @@ export async function submitFeedback(
 export async function uploadDocument(
   file: File,
   title?: string,
-  overwrite: boolean = true
+  overwrite: boolean = true,
+  regions: string[] = []
 ): Promise<DocumentIngestResult> {
   const form = new FormData();
   form.append("file", file);
   if (title) form.append("title", title);
   form.append("overwrite", overwrite.toString());
+  if (regions.length) form.append("regions", regions.join(","));
 
   const res = await authFetch(`${UPLOAD_API_BASE}/documents/upload`, { method: "POST", body: form });
   if (!res.ok) throw new ApiError(res.status, res.statusText, await errorDetail(res));
@@ -507,11 +509,13 @@ export async function uploadDocument(
 
 export async function bulkUploadDocuments(
   files: File[],
-  overwrite: boolean = true
+  overwrite: boolean = true,
+  regions: string[] = []
 ): Promise<DocumentIngestResult[]> {
   const form = new FormData();
   files.forEach((f) => form.append("files", f));
   form.append("overwrite", overwrite.toString());
+  if (regions.length) form.append("regions", regions.join(","));
 
   const res = await authFetch(`${UPLOAD_API_BASE}/documents/bulk-upload`, { method: "POST", body: form });
   if (!res.ok) throw new ApiError(res.status, res.statusText, await errorDetail(res));
@@ -570,14 +574,14 @@ export async function moveDocumentFolder(
   return res.json();
 }
 
-export async function updateDocumentRegion(
+export async function updateDocumentRegions(
   documentId: string,
-  region: string
+  regions: string[]
 ): Promise<UpdateDocumentRegionResult> {
   const res = await authFetch(`${API_BASE}/documents/${encodeURIComponent(documentId)}/region`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ region }),
+    body: JSON.stringify({ regions }),
   });
   if (!res.ok) throw new ApiError(res.status, res.statusText, await errorDetail(res));
   return res.json();
@@ -721,12 +725,13 @@ export async function testIngestDocument(
 export async function commitIngestPages(
   filename: string,
   title: string,
-  pages: { page_number: number; markdown: string }[]
+  pages: { page_number: number; markdown: string }[],
+  regions: string[] = []
 ): Promise<CommitIngestPagesResult> {
   const res = await authFetch(`${API_BASE}/documents/commit-pages`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ filename, title, pages }),
+    body: JSON.stringify({ filename, title, pages, regions }),
   });
   if (!res.ok) throw new ApiError(res.status, res.statusText, await errorDetail(res));
   return res.json();

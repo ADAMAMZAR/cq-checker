@@ -23,7 +23,7 @@ interface DataGridTableProps {
   onPromptDeleteRow: (rIdx: number) => void;
   onSetExpandedCell: (cell: ExpandedCell | null) => void;
   onFolderChange: (docId: string, folderId: string) => void;
-  onRegionChange: (docId: string, region: string) => void;
+  onRegionsChange: (docId: string, regions: string[]) => void;
 }
 
 export default function DataGridTable({
@@ -40,7 +40,7 @@ export default function DataGridTable({
   onPromptDeleteRow,
   onSetExpandedCell,
   onFolderChange,
-  onRegionChange,
+  onRegionsChange,
 }: DataGridTableProps) {
   // Pre-compute column metadata outside the 2,000-cell loop to eliminate render bottlenecks
   const columnsMeta: ColumnMeta[] = useMemo(() => {
@@ -127,15 +127,24 @@ export default function DataGridTable({
                   );
                 }
 
-                // Handle documents table custom region selector
+                // The old `region` column is derived from `regions`, so it is not editable on its own.
                 if (selectedTable === "documents" && meta.normName === "region") {
+                  return (
+                    <td key={cIdx} className="py-1.5 px-2 align-middle text-xs text-[var(--text-tertiary)]">
+                      {cell}
+                    </td>
+                  );
+                }
+
+                // Handle documents table custom region selector (the old `region` column is derived from it)
+                if (selectedTable === "documents" && meta.normName === "regions") {
                   return (
                     <RegionSelectCell
                       key={cIdx}
                       cell={cell}
                       docId={docId}
                       updatingCell={updatingCell}
-                      onRegionChange={onRegionChange}
+                      onRegionsChange={onRegionsChange}
                     />
                   );
                 }

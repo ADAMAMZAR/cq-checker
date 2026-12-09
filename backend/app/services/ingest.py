@@ -1,19 +1,20 @@
 """Document ingestion orchestrator for Hybrid Page RAG.
 
-Flow: hash -> (skip if exists) -> upload -> parse -> chunk pages -> embed pages -> insert document_pages.
+Flow: hash -> (skip if exists) -> parse -> chunk pages -> embed and enrich -> upload -> write document and pages.
 Runs blocking HTTP/CPU work in threads so it can be awaited from async routes.
 """
 
 import asyncio
 import hashlib
 import logging
-from typing import List, Optional
+from typing import List, Optional, Sequence
 from uuid import UUID
 
 from app.config import settings
 from app.db.session import get_session_factory
+from app.models.tables import DocumentPage
 from app.repositories.documents import DocumentRepository, PageRepository
-from app.services import chunker, embeddings, parser, storage
+from app.services import chunker, embeddings, page_enrichment, parser, storage
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +62,7 @@ async def _ingest_blocking(
     filename: str,
     content_type: str,
     overwrite: bool = True,
+    regions: Optional[Sequence[str]] = None,
 ) -> IngestResult:
     file_hash = _compute_hash(file_bytes)
 
@@ -79,11 +81,6 @@ async def _ingest_blocking(
                 document_id=existing.id, title=title, status="skipped",
                 message="File already ingested.",
             )
-
-        # Upload
-        file_url, object_id = await storage.store_and_record(file_bytes, "manuals", filename, content_type)
-        if not file_url:
-            return IngestResult(None, title, "failed", message="Upload failed.")
 
         is_markdown = (
             (content_type and content_type.lower() in ("text/markdown", "text/x-markdown", "text/plain")) or
@@ -115,34 +112,63 @@ async def _ingest_blocking(
         if len(page_embeddings) != len(page_texts):
             return IngestResult(None, title, "failed", message="Embedding count mismatch.")
 
+        # Section map, summaries, search text and v2 embeddings. All model calls finish before the first write.
+        group_name = await doc_repo.group_name(existing.doc_group_id) if existing else None
+        try:
+            sections = {
+                p["page_number"]: f for p, f in zip(page_chunks, page_enrichment.section_fields(page_texts))
+            }
+            enriched = await asyncio.to_thread(
+                page_enrichment.enrich_pages, title, group_name, page_chunks, sections,
+            )
+        except Exception as e:
+            logger.error(f"Page enrichment failed for '{title}': {e}")
+            return IngestResult(None, title, "failed", message=f"Page enrichment failed: {e}")
+
+        # Upload only once the pages are ready, so a failed ingest leaves no stored file behind.
+        file_url, object_id = await storage.store_and_record(file_bytes, "manuals", filename, content_type)
+        if not file_url:
+            return IngestResult(None, title, "failed", message="Upload failed.")
+
+        language = page_enrichment.detect_language(" ".join(page_texts[:3]))
         if existing and overwrite:
-            # Delete old pages & update document row
-            await page_repo.delete_pages_by_document(existing.id)
+            # Keep the regions, group and type the document already has unless the request sets regions.
             existing.object_id = object_id
             existing.input_tokens = in_t
             existing.output_tokens = out_t
             existing.cost_usd = round(float(parse_cost), 6)
-            await session.commit()
+            existing.status = "active"
+            existing.language = existing.language or language
+            if regions:
+                existing.regions = list(regions)
+                existing.region = page_enrichment.legacy_region(regions)
+            elif not existing.regions:
+                existing.regions = page_enrichment.suggest_regions(existing.title)
+                existing.region = page_enrichment.legacy_region(existing.regions)
             doc = existing
             status = "updated"
         else:
-            # Insert new Document row
             doc = await doc_repo.create(
                 title=title,
                 object_id=object_id,
                 input_tokens=in_t,
                 output_tokens=out_t,
                 cost_usd=parse_cost,
+                regions=list(regions) if regions else page_enrichment.suggest_regions(title),
+                language=language,
+                doc_type="faq" if "faq" in title.lower() else "guide",
+                commit=False,
             )
             status = "created"
 
-        for p_chunk, p_emb in zip(page_chunks, page_embeddings):
-            await page_repo.create_page(
-                document_id=doc.id,
-                page_number=p_chunk["page_number"],
-                content=p_chunk["content"],
-                embedding=p_emb,
-            )
+        # One commit for the document row and all of its pages.
+        await page_repo.replace_pages(doc.id, [
+            {
+                "page_number": p_chunk["page_number"], "content": p_chunk["content"], "embedding": p_emb,
+                **_enrichment_columns(enriched[p_chunk["page_number"]]),
+            }
+            for p_chunk, p_emb in zip(page_chunks, page_embeddings)
+        ])
 
         counts = await page_repo.count_by_document(doc.id)
         return IngestResult(
@@ -153,19 +179,29 @@ async def _ingest_blocking(
         )
 
 
+def _enrichment_columns(fields: "page_enrichment.PageFields") -> dict:
+    return {
+        "section_id": fields.section_id, "section_title": fields.section_title, "continues_prev": fields.continues_prev,
+        "summary_en": fields.summary_en, "keywords_en": fields.keywords_en, "search_text": fields.search_text,
+        "embedding_v2": fields.embedding_v2, "enriched_at": fields.enriched_at,
+    }
+
+
 async def ingest_document(
     file_bytes: bytes,
     title: str,
     filename: str,
     content_type: str,
     overwrite: bool = True,
+    regions: Optional[Sequence[str]] = None,
 ) -> IngestResult:
-    return await _ingest_blocking(file_bytes, title, filename, content_type, overwrite=overwrite)
+    return await _ingest_blocking(file_bytes, title, filename, content_type, overwrite=overwrite, regions=regions)
 
 
 async def bulk_ingest_documents(
     items: List[dict],
     overwrite: bool = True,
+    regions: Optional[Sequence[str]] = None,
 ) -> List[IngestResult]:
     results = []
     for item in items:
@@ -175,6 +211,7 @@ async def bulk_ingest_documents(
             filename=item["filename"],
             content_type=item.get("content_type", "application/pdf"),
             overwrite=overwrite,
+            regions=regions,
         )
         results.append(res)
     return results
@@ -276,8 +313,14 @@ async def commit_ingest_pages(
     title: str,
     pages: List[dict],
     file_bytes: Optional[bytes] = None,
+    regions: Optional[Sequence[str]] = None,
 ) -> dict:
-    """Commit/overwrite specific tested pages into PostgreSQL with gemini-embedding-2 vectors."""
+    """Commit/overwrite specific tested pages into PostgreSQL with gemini-embedding-2 vectors.
+
+    The section map is rebuilt from all of the document's pages (stored ones plus these), and only
+    the committed pages are re-summarised and re-embedded for v2; sections of the other pages are
+    refreshed too, since an edited heading can move a section boundary.
+    """
     factory = get_session_factory()
     async with factory() as session:
         doc_repo = DocumentRepository(session)
@@ -291,24 +334,60 @@ async def commit_ingest_pages(
             all_docs = await doc_repo.list_all(limit=500)
             doc = next((d for d in all_docs if d.title == title or d.title == filename), None)
 
+        incoming = {int(p["page_number"]): p["markdown"] for p in pages}
+        stored = {pg.page_number: pg for pg in await page_repo.list_pages(doc.id)} if doc else {}
+        contents = {n: pg.content for n, pg in stored.items()}
+        contents.update(incoming)
+        numbers = sorted(contents)
+        sections = dict(zip(numbers, page_enrichment.section_fields([contents[n] for n in numbers])))
+
+        group_name = await doc_repo.group_name(doc.doc_group_id) if doc else None
+        changed = [{"page_number": n, "content": incoming[n]} for n in sorted(incoming)]
+        try:
+            enriched = await asyncio.to_thread(
+                page_enrichment.enrich_pages, doc.title if doc else (title or filename), group_name, changed, sections,
+            )
+            v1_vectors = {n: await asyncio.to_thread(embeddings.embed_text, incoming[n]) for n in sorted(incoming)}
+        except Exception as e:
+            raise RuntimeError(f"Page enrichment failed, nothing was committed: {e}")
+
         if not doc:
             object_id = None
             if file_bytes:
                 _, object_id = await storage.store_and_record(file_bytes, "manuals", filename, "application/pdf")
-            doc = await doc_repo.create(title=title or filename, object_id=object_id)
+            doc_title = title or filename
+            doc = await doc_repo.create(
+                title=doc_title, object_id=object_id,
+                regions=list(regions) if regions else page_enrichment.suggest_regions(doc_title),
+                language=page_enrichment.detect_language(" ".join(incoming[n] for n in sorted(incoming)[:3])),
+                doc_type="faq" if "faq" in doc_title.lower() else "guide", commit=False,
+            )
+        elif regions:
+            doc.regions = list(regions)
+            doc.region = page_enrichment.legacy_region(regions)
+        elif not doc.regions:
+            doc.regions = page_enrichment.suggest_regions(doc.title)
+            doc.region = page_enrichment.legacy_region(doc.regions)
 
-        committed_pages = []
-        for p in pages:
-            p_num = int(p["page_number"])
-            md_text = p["markdown"]
-            emb_vector = await asyncio.to_thread(embeddings.embed_text, md_text)
-            await page_repo.upsert_page(doc.id, p_num, md_text, emb_vector)
-            committed_pages.append(p_num)
+        # One commit: new and changed pages, and the refreshed sections of the untouched ones.
+        for n, page in stored.items():
+            if n not in incoming:
+                page.section_id, page.section_title, page.continues_prev = (
+                    sections[n].section_id, sections[n].section_title, sections[n].continues_prev,
+                )
+        for n in sorted(incoming):
+            columns = {"content": incoming[n], "embedding": v1_vectors[n], **_enrichment_columns(enriched[n])}
+            if n in stored:
+                for key, value in columns.items():
+                    setattr(stored[n], key, value)
+            else:
+                session.add(DocumentPage(document_id=doc.id, page_number=n, **columns))
+        await session.commit()
 
         return {
             "status": "committed",
             "document_id": str(doc.id),
             "document_title": doc.title,
-            "committed_pages": committed_pages,
-            "message": f"Successfully committed {len(committed_pages)} page(s) to database (Document ID: {doc.id}).",
+            "committed_pages": sorted(incoming),
+            "message": f"Successfully committed {len(incoming)} page(s) to database (Document ID: {doc.id}).",
         }

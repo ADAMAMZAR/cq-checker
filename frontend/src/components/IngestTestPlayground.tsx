@@ -14,6 +14,7 @@ import {
 } from "@tabler/icons-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import RegionPicker from "@/components/RegionPicker";
 import { testIngestDocument, commitIngestPages } from "@/lib/api";
 import type {
   TestIngestPageResult as TestPageResult,
@@ -33,6 +34,8 @@ export default function IngestTestPlayground() {
   const [activeTab, setActiveTab] = useState<Record<number, "preview" | "raw">>({});
   const [committingMap, setCommittingMap] = useState<Record<number, boolean>>({});
   const [commitAllLoading, setCommitAllLoading] = useState(false);
+  // Empty: a new document gets the regions named in its title, an existing one keeps its own.
+  const [regions, setRegions] = useState<string[]>([]);
 
   const timerRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -87,9 +90,12 @@ export default function IngestTestPlayground() {
     if (!testData) return;
     setCommittingMap((prev) => ({ ...prev, [page.page_number]: true }));
     try {
-      await commitIngestPages(testData.filename, testData.title, [
-        { page_number: page.page_number, markdown: page.markdown },
-      ]);
+      await commitIngestPages(
+        testData.filename,
+        testData.title,
+        [{ page_number: page.page_number, markdown: page.markdown }],
+        regions
+      );
       setTestData((prev) => {
         if (!prev) return null;
         return {
@@ -115,7 +121,7 @@ export default function IngestTestPlayground() {
         page_number: r.page_number,
         markdown: r.markdown,
       }));
-      await commitIngestPages(testData.filename, testData.title, payload);
+      await commitIngestPages(testData.filename, testData.title, payload, regions);
       setTestData((prev) => {
         if (!prev) return null;
         return {
@@ -268,6 +274,11 @@ export default function IngestTestPlayground() {
                 <div className="text-[10px] text-[var(--text-tertiary)]">
                   In: {testData.total_in_tokens} t · Out: {testData.total_out_tokens} t
                 </div>
+              </div>
+
+              <div className="flex flex-col items-end gap-1">
+                <span className="text-[10px] text-[var(--text-tertiary)]">Applies to (none ticked: automatic)</span>
+                <RegionPicker value={regions} onChange={setRegions} />
               </div>
 
               {/* Commit All Button */}

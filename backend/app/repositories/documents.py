@@ -7,7 +7,7 @@ from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from sqlalchemy.orm import joinedload
-from app.models.tables import Document, DocumentPage, ObjectStorage, DocumentFolder
+from app.models.tables import DocGroup, Document, DocumentPage, ObjectStorage, DocumentFolder
 
 
 class FolderRepository:
@@ -88,22 +88,37 @@ class DocumentRepository:
         cost_usd: float = 0.0,
         file_url: Optional[str] = None,
         file_hash: Optional[str] = None,
+        regions: Optional[List[str]] = None,
+        language: Optional[str] = None,
+        doc_type: Optional[str] = None,
+        commit: bool = True,
     ) -> Document:
+        from app.services.page_enrichment import legacy_region
         from app.services.region_router import detect_document_region
-        reg = region or detect_document_region(title)
+        if regions:
+            reg = region or legacy_region(regions)
+        else:
+            reg = region or detect_document_region(title)
 
         doc = Document(
             title=title,
             object_id=object_id,
             folder_id=folder_id,
             region=reg,
+            regions=list(regions) if regions else None,
+            language=language,
+            doc_type=doc_type,
+            status="active",
             input_tokens=input_tokens,
             output_tokens=output_tokens,
             cost_usd=round(float(cost_usd), 6),
         )
         self.session.add(doc)
-        await self.session.commit()
-        await self.session.refresh(doc)
+        if commit:
+            await self.session.commit()
+            await self.session.refresh(doc)
+        else:
+            await self.session.flush()
         return doc
 
     async def get_by_id(self, doc_id: UUID) -> Optional[Document]:
@@ -141,10 +156,19 @@ class DocumentRepository:
             await self.session.refresh(doc)
         return doc
 
-    async def update_region(self, doc_id: UUID, region: str) -> Optional[Document]:
+    async def group_name(self, doc_group_id: Optional[UUID]) -> Optional[str]:
+        if not doc_group_id:
+            return None
+        result = await self.session.execute(select(DocGroup.name).where(DocGroup.id == doc_group_id))
+        return result.scalar_one_or_none()
+
+    async def update_regions(self, doc_id: UUID, regions: List[str]) -> Optional[Document]:
+        """Set the regions a document applies to (already normalised) and the old single-valued column with it."""
+        from app.services.page_enrichment import legacy_region
         doc = await self.get_by_id(doc_id)
         if doc:
-            doc.region = region.upper()
+            doc.regions = list(regions)
+            doc.region = legacy_region(regions)
             await self.session.commit()
             await self.session.refresh(doc)
         return doc
@@ -177,6 +201,13 @@ class PageRepository:
         )
         await self.session.commit()
         return result.rowcount or 0
+
+    async def replace_pages(self, document_id: UUID, rows: List[dict]) -> None:
+        """Delete the document's pages and insert `rows` (DocumentPage column values) in one commit."""
+        from sqlalchemy import delete
+        await self.session.execute(delete(DocumentPage).where(DocumentPage.document_id == document_id))
+        self.session.add_all([DocumentPage(document_id=document_id, **row) for row in rows])
+        await self.session.commit()
 
     async def create_page(
         self,
@@ -218,23 +249,6 @@ class PageRepository:
             .where(DocumentPage.document_id == document_id, DocumentPage.page_number == page_number)
         )
         return result.scalar_one_or_none()
-
-    async def upsert_page(
-        self,
-        document_id: UUID,
-        page_number: int,
-        content: str,
-        embedding: Optional[List[float]] = None,
-    ) -> DocumentPage:
-        existing = await self.get_page_by_num(document_id, page_number)
-        if existing:
-            existing.content = content
-            existing.embedding = embedding
-            await self.session.commit()
-            await self.session.refresh(existing)
-            return existing
-        else:
-            return await self.create_page(document_id, page_number, content, embedding)
 
 
 # Alias for backward compatibility

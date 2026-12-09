@@ -178,7 +178,10 @@ class MoveDocumentRequest(BaseModel):
 
 
 class UpdateDocumentRegionRequest(BaseModel):
-    region: str
+    # `regions` is the list of MY/AU/TW/VN the document applies to. `region` is the old single value
+    # (GENERAL means all four) and is only read when `regions` is absent.
+    regions: Optional[List[str]] = None
+    region: Optional[str] = None
 
 
 class DocumentSummary(BaseModel):
@@ -186,6 +189,7 @@ class DocumentSummary(BaseModel):
     title: str
     file_url: str
     region: str = "GENERAL"
+    regions: List[str] = []
     page_count: int = 0
     parent_count: int = 0
     child_count: int = 0

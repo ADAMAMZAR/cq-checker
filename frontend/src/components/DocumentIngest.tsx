@@ -11,6 +11,7 @@ import {
 } from "@tabler/icons-react";
 import { uploadDocument, bulkUploadDocuments, fetchDocuments, buildFileUrl } from "@/lib/api";
 import { formatMalaysiaDateTime } from "@/lib/dateUtils";
+import RegionPicker from "@/components/RegionPicker";
 import type { DocumentIngestResult, DocumentSummary } from "@/types";
 
 const STAGES = ["Uploading", "Parsing", "Chunking", "Embedding"];
@@ -18,6 +19,7 @@ const STAGES = ["Uploading", "Parsing", "Chunking", "Embedding"];
 export default function DocumentIngest() {
   const [files, setFiles] = useState<File[]>([]);
   const [overwrite, setOverwrite] = useState(true);
+  const [regions, setRegions] = useState<string[]>([]);
   const [stage, setStage] = useState(-1);
   const [results, setResults] = useState<DocumentIngestResult[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -70,7 +72,7 @@ export default function DocumentIngest() {
     }, 4500);
 
     try {
-      const resList = await bulkUploadDocuments(files, overwrite);
+      const resList = await bulkUploadDocuments(files, overwrite, regions);
       setResults(resList);
       await loadDocuments();
     } catch (err) {
@@ -154,6 +156,16 @@ export default function DocumentIngest() {
               onChange={handleFilesSelected}
             />
           </label>
+
+          <div className="flex flex-wrap items-center gap-3 px-1">
+            <span className="text-xs font-semibold text-[var(--heading-color)]">Applies to</span>
+            <RegionPicker value={regions} onChange={setRegions} />
+            <span className="text-xs text-[var(--text-tertiary)]">
+              {regions.length
+                ? "Used for every selected file."
+                : "None ticked: new files use the regions named in their title (all four if none); existing documents keep theirs."}
+            </span>
+          </div>
 
           {/* Overwrite Checkbox */}
           <div className="flex items-center gap-2 pt-1 px-1">

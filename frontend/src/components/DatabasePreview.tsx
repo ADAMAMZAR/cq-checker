@@ -17,7 +17,7 @@ import {
   deleteDbRow,
   fetchFolders,
   moveDocumentFolder,
-  updateDocumentRegion,
+  updateDocumentRegions,
   clearChatCache,
 } from "@/lib/api";
 
@@ -146,11 +146,11 @@ export default function DatabasePreview() {
     }
   };
 
-  const handleRegionChange = async (docId: string, newRegion: string) => {
+  const handleRegionsChange = async (docId: string, regions: string[]) => {
     setUpdatingCell(true);
     setError(null);
     try {
-      await updateDocumentRegion(docId, newRegion);
+      await updateDocumentRegions(docId, regions);
       handleRefresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to update document region.");
@@ -336,7 +336,7 @@ export default function DatabasePreview() {
                     onPromptDeleteRow={handlePromptDeleteRow}
                     onSetExpandedCell={setExpandedCell}
                     onFolderChange={handleFolderChange}
-                    onRegionChange={handleRegionChange}
+                    onRegionsChange={handleRegionsChange}
                   />
                 ) : data ? (
                   <div className="flex items-center justify-center py-10 text-xs text-[var(--text-tertiary)]">
