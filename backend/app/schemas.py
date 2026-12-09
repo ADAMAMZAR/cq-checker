@@ -198,6 +198,7 @@ class ChatRequest(BaseModel):
     query: str
     session_id: Optional[str] = None
     stream: bool = False
+    retrieval: Optional[Literal["v1", "v2"]] = None  # None: use the RAG_RETRIEVAL setting
 
 
 class RetrievalTestRequest(BaseModel):

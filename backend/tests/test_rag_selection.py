@@ -8,10 +8,11 @@ def cand(page_id, region, rrf=0.5, doc="d1", page=1, section=1, cluster=None):
                      keywords_en=[], cluster_id=cluster, rrf=rrf, dense_rank=1, keyword_rank=None, dense_distance=0.1)
 
 
-def page(page_id, doc="d1", number=1, regions=("MY",), relevance=2.0, chars=100, section=1, cluster=None, language="en"):
+def page(page_id, doc="d1", number=1, regions=("MY",), relevance=2.0, chars=100, section=1, cluster=None, language="en",
+         doc_regions=None):
     return sel.Page(page_id=page_id, document_id=doc, page_number=number, title=f"Doc {doc}", section_id=section,
-                    cluster_id=cluster, regions=set(regions), relevance=relevance, chars=chars, content="x" * chars,
-                    language=language)
+                    cluster_id=cluster, regions=set(regions), doc_regions=list(doc_regions or regions), relevance=relevance,
+                    chars=chars, content="x" * chars, language=language)
 
 
 def test_keep_pages_uses_rated_2_and_3_then_falls_back_to_rated_1_for_an_empty_region():
@@ -45,7 +46,7 @@ def test_collapse_keeps_one_page_per_cluster_and_records_what_it_covers():
     assert collapsed == 1 and {p.page_id for p in kept} == {"a", "c"}
     keeper = next(p for p in kept if p.page_id == "a")
     assert keeper.regions == {"AU", "VN"} and keeper.relevance == 3.0
-    assert keeper.covers == [{"document_id": "d2", "title": "Doc d2", "page": 1, "regions": ["VN"]}]
+    assert keeper.covers == [{"document_id": "d2", "title": "Doc d2", "page": 1, "regions": ["VN"], "doc_regions": ["VN"]}]
 
 
 def test_pages_of_one_document_in_a_cluster_are_not_collapsed():
@@ -74,3 +75,18 @@ def test_results_are_ordered_by_region_then_relevance():
     pages = [page("a", doc="d1", regions=("VN",), relevance=3.0), page("b", doc="d2", regions=("MY",), relevance=2.0),
              page("c", doc="d3", regions=("MY",), relevance=3.0)]
     assert [r["document_id"] for r in sel.build_results(pages, ["MY", "VN"])] == ["d3", "d2", "d1"]
+
+
+def test_applies_to_comes_from_document_regions_not_from_whose_search_list_the_page_was_in():
+    shared = page("a", regions=("MY",), doc_regions=("MY", "AU", "TW", "VN"))  # ranked only in Malaysia's search
+    only_au = page("b", doc="d2", regions=("AU",), doc_regions=("AU",))
+    assert sel.applies_to([shared], ["MY", "AU", "TW", "VN"]) == ["MY", "AU", "TW", "VN"]
+    assert sel.applies_to([only_au], ["MY", "AU", "TW", "VN"]) == ["AU"]
+    assert sel.build_results([shared], ["MY", "AU", "TW", "VN"])[0]["applies_to"] == ["MY", "AU", "TW", "VN"]
+
+
+def test_a_covered_page_adds_its_regions_to_what_the_evidence_applies_to():
+    en = page("a", doc="d1", regions=("AU",), doc_regions=("AU",), cluster="c1", language="en")
+    vi = page("b", doc="d2", regions=("VN",), doc_regions=("VN",), cluster="c1", language="vi")
+    kept, _ = sel.collapse_clusters([en, vi], ["AU", "VN"])
+    assert sel.applies_to(kept, ["AU", "VN"]) == ["AU", "VN"]

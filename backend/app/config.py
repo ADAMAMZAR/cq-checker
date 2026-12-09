@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from typing import Literal
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -35,6 +36,8 @@ class Settings(BaseSettings):
 
     # ── Query cache TTL (days) ────────────────────────────────────────
     query_cache_ttl_days: int = Field(default=30, validation_alias="QUERY_CACHE_TTL_DAYS")
+    # "v2" is the redesigned retrieval and layout; stays "v1" in production until Phase 5 (cache, latency).
+    rag_retrieval: Literal["v1", "v2"] = Field(default="v1", validation_alias="RAG_RETRIEVAL")
 
     # ── Security & Deployment Hardening ──────────────────────────────
     environment: str = Field(default="development", validation_alias="ENVIRONMENT")

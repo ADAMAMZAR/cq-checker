@@ -4,6 +4,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 
+from app.config import settings
 from app.db.session import get_session_factory
 from app.models.tables import ChatMessage
 from app.repositories.chat import ChatFeedbackRepository, ChatMessageRepository
@@ -25,11 +26,12 @@ async def chat(payload: ChatRequest):
     if not payload.query.strip():
         raise HTTPException(status_code=400, detail="Query text cannot be empty.")
 
+    retrieval = payload.retrieval or settings.rag_retrieval
     if payload.stream:
         async def event_stream():
             try:
                 async for event in rag.answer_query_stream(
-                    payload.query, session_id=payload.session_id
+                    payload.query, session_id=payload.session_id, retrieval=retrieval
                 ):
                     yield f"data: {json.dumps(event)}\n\n"
             except Exception as e:
@@ -46,7 +48,7 @@ async def chat(payload: ChatRequest):
             },
         )
 
-    result = await rag.answer_query(payload.query, session_id=payload.session_id)
+    result = await rag.answer_query(payload.query, session_id=payload.session_id, retrieval=retrieval)
     return ChatResponse(
         answer=result["answer"],
         sources=[ChatSource(**s) for s in result["sources"]],

@@ -120,7 +120,7 @@ def collapse_clusters(pages: List[Page], target_regions: Sequence[str]) -> Tuple
             keeper.regions |= other.regions
             keeper.relevance = max(keeper.relevance, other.relevance)
             keeper.covers.append({"document_id": other.document_id, "title": other.title, "page": other.page_number,
-                                  "regions": sorted(other.regions)})
+                                  "regions": sorted(other.regions), "doc_regions": sorted(other.doc_regions)})
             drop.add(other.page_id)
     return [p for p in pages if p.page_id not in drop], len(drop)
 
@@ -140,6 +140,17 @@ def apply_budget(pages: List[Page], budget_chars: int = CHAR_BUDGET) -> Tuple[Li
         kept.remove(victim)
         dropped += 1
     return kept, dropped
+
+
+def applies_to(pages: Sequence[Page], regions: Sequence[str]) -> List[str]:
+    """Target regions the evidence applies to: the regions of its documents, including covered pages.
+
+    This is not `Page.regions`, which only records whose candidate list the page appeared in. A guide
+    written for all four regions applies to Taiwan even if it ranked only in Malaysia's search.
+    """
+    covered = {r for p in pages for r in p.doc_regions}
+    covered |= {r for p in pages for c in p.covers for r in c.get("doc_regions", [])}
+    return [r for r in REGION_ORDER if r in covered and r in regions]
 
 
 def build_results(pages: Sequence[Page], regions: Sequence[str]) -> List[dict]:
@@ -177,6 +188,7 @@ def build_results(pages: Sequence[Page], regions: Sequence[str]) -> List[dict]:
             "title": top.title,
             "region": ordered[0] if ordered else "GENERAL",
             "regions": ordered,
+            "applies_to": applies_to(run, regions),
             "relevance": max(p.relevance for p in run),
             "covers": [c for p in run for c in p.covers],
             "file_url": top.file_url,
@@ -224,7 +236,6 @@ async def select_evidence(
     served = regions_by_page(found.candidates)
     cand = {c.page_id: c for c in found.candidates}
     kept = keep_pages(found.candidates, reranked.relevance, regions)
-    empty = [r for r in regions if not any(r in served[p] for p in kept)]
     if not kept:
         return Selection(results=[], pages_by_region={r: 0 for r in regions}, empty_regions=list(regions))
 
@@ -262,6 +273,7 @@ async def select_evidence(
     chosen, collapsed = collapse_clusters(list(pages.values()), regions)
     chosen, dropped = apply_budget(chosen, char_budget)
     results = build_results(chosen, regions)
-    per_region = {r: sum(1 for p in chosen if r in p.regions) for r in regions}
+    per_region = {r: sum(1 for p in chosen if r in applies_to([p], regions)) for r in regions}
+    empty = [r for r in regions if not per_region[r]]
     return Selection(results=results, pages_by_region=per_region, empty_regions=empty,
                      expanded=expanded, collapsed=collapsed, dropped_for_budget=dropped)

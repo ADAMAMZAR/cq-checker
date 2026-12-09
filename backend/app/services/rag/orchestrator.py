@@ -17,7 +17,10 @@ from app.services.rag.client import (
     _call_gemini,
     _fallback_answer,
     _iter_gemini_stream,
+    V2_MAX_OUTPUT_TOKENS,
 )
+from app.services.rag.layout import Event, MarkerParser, collapse_if_identical, decide_layout
+from app.services.rag.prompt_v2 import build_evidence, build_system_prompt
 from app.services.rag.tracing import logged_fields, record_stage, summarize_results, timed
 from app.services.rag import pipeline_v2
 
@@ -74,20 +77,32 @@ async def _prepare_v2(query: str, session_id: Optional[str], history: Optional[L
         results, scope = await pipeline_v2.retrieve(session, query, history, trace)
     trace["retrieved"] = summarize_results(results)
     logger.info(f"RAG v2 retrieved {len(results)} passages for '{query}' (regions {scope.target_regions}, {scope.reason})")
+    decision = decide_layout(results, scope.target_regions)
+    trace["_v2"] = {"decision": decision, "language": scope.detected_lang}
+    trace.update(layout_decision=decision.layout, layout_decided_by=decision.decided_by,
+                 max_output_tokens=V2_MAX_OUTPUT_TOKENS)
     messages = None
     if settings.gemini_api_key and results:
-        system_content = SYSTEM_PROMPT + (
-            f"\n\n[ROUTING DIRECTIVE]: Target Region = '{scope.detected_region}'. "
-            f"Mandatory Output Language = '{scope.output_lang_name}'. "
-            f"If query is in English, reply in English prioritizing {scope.detected_region} guidelines."
-        )
-        messages = [{"role": "system", "content": system_content}]
+        messages = [{"role": "system", "content": build_system_prompt(decision, scope)}]
         messages.extend((history or [])[-6:])
         messages.append({
             "role": "user",
-            "content": f"Question: {query}\n\nRelevant passages:\n{_build_context(results)}",
+            "content": f"Question: {query}\n\nRelevant passages:\n{build_evidence(results, decision)}",
         })
     return None, results, messages, []
+
+
+def _new_parser(trace: dict) -> Optional[MarkerParser]:
+    plan = trace.get("_v2")
+    return MarkerParser(plan["decision"], plan["language"]) if plan else None
+
+
+def _finish_parser(parser: MarkerParser, trace: dict) -> Tuple[str, bool]:
+    """The answer the user keeps, and whether it was collapsed from per-region sections to one."""
+    collapsed = collapse_if_identical(parser)
+    trace.update(layout=parser.layout or "UNKNOWN", layout_violations=parser.violations or None,
+                 layout_collapsed=bool(collapsed))
+    return (collapsed, True) if collapsed else (parser.text, False)
 
 
 async def _prepare(
@@ -221,8 +236,15 @@ async def _finalize(
 async def _generate(messages: Optional[List[dict]], results: List[dict], trace: dict) -> tuple:
     if messages:
         try:
+            parser = _new_parser(trace)
             with timed(trace, "llm_total"):
-                answer, in_tokens, out_tokens = _call_gemini(messages)
+                if parser:
+                    answer, in_tokens, out_tokens = _call_gemini(messages, V2_MAX_OUTPUT_TOKENS)
+                    parser.feed(answer)
+                    parser.finish()
+                    answer, _ = _finish_parser(parser, trace)
+                else:
+                    answer, in_tokens, out_tokens = _call_gemini(messages)
             cost = _calculate_cost(in_tokens, out_tokens)
             trace["path"] = "llm"
             return answer, in_tokens, out_tokens, cost
@@ -362,17 +384,33 @@ async def answer_query_stream(
         llm_start = time.monotonic()
         try:
             parts = []
-            for text, usage in _iter_gemini_stream(messages):
+            parser = _new_parser(trace)
+            stream = _iter_gemini_stream(messages, V2_MAX_OUTPUT_TOKENS) if parser else _iter_gemini_stream(messages)
+            for text, usage in stream:
                 if usage:
                     in_tokens = int(usage.get("prompt_tokens", 0))
                     out_tokens = int(usage.get("completion_tokens", 0))
-                else:
-                    if not parts:
-                        record_stage(trace, "llm_ttft", llm_start)
-                    trace.setdefault("ttft_ms", latency(start))
-                    parts.append(text)
-                    yield {"delta": text}
-            answer = "".join(parts)
+                    continue
+                for event in (parser.feed(text) if parser else [Event("text", text=text)]):
+                    if event.kind == "text":
+                        if not parts:
+                            record_stage(trace, "llm_ttft", llm_start)
+                        trace.setdefault("ttft_ms", latency(start))
+                        parts.append(event.text)
+                        yield {"delta": event.text}
+                    else:
+                        yield {event.kind: event.value}
+            if parser:
+                for event in parser.finish():
+                    if event.kind == "text":
+                        trace.setdefault("ttft_ms", latency(start))
+                        parts.append(event.text)
+                        yield {"delta": event.text}
+                    else:
+                        yield {event.kind: event.value}
+                answer, _ = _finish_parser(parser, trace)
+            else:
+                answer = "".join(parts)
             trace["path"] = "llm"
             record_stage(trace, "llm_total", llm_start)
         except Exception as e:
@@ -394,8 +432,11 @@ async def answer_query_stream(
     msg_id = await _finalize(factory, query, reindexed_answer, query_embedding, in_tokens, out_tokens,
                     cost, cache_hit=False, start=start, session_id=session_id,
                     sources=final_sources, trace=trace, use_cache=use_cache, persist=persist, streaming=True)
-    yield {"done": True, "answer": reindexed_answer, "sources": final_sources, "cost_usd": round(cost, 6),
-           "cache_hit": False, "session_id": session_id, "message_id": msg_id, "debug_tracing": debug_info}
+    final = {"done": True, "answer": reindexed_answer, "sources": final_sources, "cost_usd": round(cost, 6),
+             "cache_hit": False, "session_id": session_id, "message_id": msg_id, "debug_tracing": debug_info}
+    if trace.get("layout"):
+        final.update(layout=trace["layout"], collapsed=trace.get("layout_collapsed", False))
+    yield final
 
 
 async def clear_cache() -> int:

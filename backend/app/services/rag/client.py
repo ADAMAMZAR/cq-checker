@@ -20,6 +20,7 @@ _client: Optional[genai.Client] = None
 INPUT_RATE = 0.30 / 1_000_000
 OUTPUT_RATE = 2.50 / 1_000_000
 STREAM_MAX_OUTPUT_TOKENS = 768
+V2_MAX_OUTPUT_TOKENS = 2500  # four full regional sections do not fit in 768
 
 
 def _get_client() -> genai.Client:
@@ -51,7 +52,7 @@ def _split_messages(messages: List[dict]) -> Tuple[Optional[str], List[dict]]:
     return system, contents
 
 
-def _call_gemini(messages: List[dict]) -> Tuple[str, int, int]:
+def _call_gemini(messages: List[dict], max_output_tokens: int = 1200) -> Tuple[str, int, int]:
     system, contents = _split_messages(messages)
     response = _get_client().models.generate_content(
         model=settings.gemini_chat_model,
@@ -59,7 +60,7 @@ def _call_gemini(messages: List[dict]) -> Tuple[str, int, int]:
         config=types.GenerateContentConfig(
             system_instruction=system,
             temperature=0.2,
-            max_output_tokens=1200,
+            max_output_tokens=max_output_tokens,
         ),
     )
     content = response.text.strip()
@@ -69,7 +70,7 @@ def _call_gemini(messages: List[dict]) -> Tuple[str, int, int]:
     return content, in_tokens, out_tokens
 
 
-def _iter_gemini_stream(messages: List[dict]):
+def _iter_gemini_stream(messages: List[dict], max_output_tokens: int = STREAM_MAX_OUTPUT_TOKENS):
     """Stream Gemini completions. Yields (delta_text, usage_or_None) tuples."""
     system, contents = _split_messages(messages)
     stream = _get_client().models.generate_content_stream(
@@ -78,7 +79,7 @@ def _iter_gemini_stream(messages: List[dict]):
         config=types.GenerateContentConfig(
             system_instruction=system,
             temperature=0.2,
-            max_output_tokens=STREAM_MAX_OUTPUT_TOKENS,
+            max_output_tokens=max_output_tokens,
         ),
     )
     parts = []

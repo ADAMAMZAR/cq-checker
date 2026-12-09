@@ -101,7 +101,8 @@ async def evaluate_row(row: dict, documents: Dict[str, dict], failures: _Embeddi
             "path", "detected_region", "target_regions", "retrieved", "ttft_ms", "total_ms",
             "input_tokens", "output_tokens", "cost_usd", "llm_error",
             "breadth", "rerank_fallback", "rerank_error", "candidates", "pages_by_region", "empty_regions",
-            "expanded_pages", "collapsed_pages", "budget_dropped_pages")},
+            "expanded_pages", "collapsed_pages", "budget_dropped_pages",
+            "layout_decision", "layout_decided_by", "layout", "layout_violations", "layout_collapsed", "max_output_tokens")},
         stage_ms=trace.get("stage_ms", {}),
         routing_correct=None if intercepted else set(routed) == set(row["expected_regions"]),
         **metrics.score_retrieval(expected, metrics.retrieved_page_set(trace.get("retrieved", []))),
@@ -124,7 +125,7 @@ async def evaluate_row(row: dict, documents: Dict[str, dict], failures: _Embeddi
             header_regions=metrics.header_regions(answer),
             layout_correct=metrics.layout_matches(answer, routed, row["expected_layout"], row["expected_regions"]),
             citation_precision=metrics.citation_precision(final["sources"], expected),
-            hit_output_cap=(trace.get("output_tokens") or 0) >= STREAM_MAX_OUTPUT_TOKENS,
+            hit_output_cap=(trace.get("output_tokens") or 0) >= (trace.get("max_output_tokens") or STREAM_MAX_OUTPUT_TOKENS),
         )
         context = final.get("debug_tracing", {}).get("prompt_context_fed_to_gemini")
         if args.judge and context and not result.get("invalid"):

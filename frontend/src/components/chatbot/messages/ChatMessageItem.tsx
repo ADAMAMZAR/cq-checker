@@ -36,6 +36,17 @@ const ChatMessageItem = memo(function ChatMessageItem({
 
   const markdownComponents = useMemo(
     () => ({
+      // Region sections of a multi-region answer ("### Malaysia") are written by the server.
+      h3({ children, ...props }: React.ComponentPropsWithoutRef<"h3">) {
+        return (
+          <h3
+            className="mt-4 mb-1 pb-1 text-sm font-bold text-left border-b border-[var(--accent-primary-border)] first:mt-0"
+            {...props}
+          >
+            {children}
+          </h3>
+        );
+      },
       ol({ children, ...props }: React.ComponentPropsWithoutRef<"ol">) {
         return (
           <ol className="list-decimal pl-6 my-2 space-y-1.5 text-left font-normal" {...props}>
