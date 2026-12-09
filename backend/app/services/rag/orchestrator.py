@@ -19,6 +19,7 @@ from app.services.rag.client import (
     _iter_gemini_stream,
 )
 from app.services.rag.tracing import logged_fields, record_stage, summarize_results, timed
+from app.services.rag import pipeline_v2
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +64,32 @@ async def _log(
         logger.error(f"Failed to write chat log: {e}")
 
 
+async def _prepare_v2(query: str, session_id: Optional[str], history: Optional[List[dict]], trace: dict):
+    """Redesigned retrieval. No semantic cache: it is not region-aware, so it is neither read nor written."""
+    factory = get_session_factory()
+    if history is None and session_id:
+        with timed(trace, "history_load"):
+            history = await _load_history(factory, session_id, limit=6)
+    async with factory() as session:
+        results, scope = await pipeline_v2.retrieve(session, query, history, trace)
+    trace["retrieved"] = summarize_results(results)
+    logger.info(f"RAG v2 retrieved {len(results)} passages for '{query}' (regions {scope.target_regions}, {scope.reason})")
+    messages = None
+    if settings.gemini_api_key and results:
+        system_content = SYSTEM_PROMPT + (
+            f"\n\n[ROUTING DIRECTIVE]: Target Region = '{scope.detected_region}'. "
+            f"Mandatory Output Language = '{scope.output_lang_name}'. "
+            f"If query is in English, reply in English prioritizing {scope.detected_region} guidelines."
+        )
+        messages = [{"role": "system", "content": system_content}]
+        messages.extend((history or [])[-6:])
+        messages.append({
+            "role": "user",
+            "content": f"Question: {query}\n\nRelevant passages:\n{_build_context(results)}",
+        })
+    return None, results, messages, []
+
+
 async def _prepare(
     query: str,
     session_id: Optional[str],
@@ -70,8 +97,12 @@ async def _prepare(
     history: Optional[List[dict]] = None,
     use_cache: bool = True,
     trace: Optional[dict] = None,
+    retrieval: str = "v1",
 ):
-    """Shared front-half: fast interceptor -> embed -> cache check -> retrieval -> build LLM messages."""
+    """Shared front-half: fast interceptor -> embed -> cache check -> retrieval -> build LLM messages.
+
+    ``retrieval="v2"`` swaps in the redesigned retrieval (scope, per-region candidates, rerank, selection).
+    """
     trace = {} if trace is None else trace
     with timed(trace, "interceptor"):
         intercepted = _check_fast_rule_interceptor(query)
@@ -82,6 +113,9 @@ async def _prepare(
             "id": None,
             "query_text": query,
         }, [], None, []
+
+    if retrieval == "v2":
+        return await _prepare_v2(query, session_id, history, trace)
 
     factory = get_session_factory()
     norm_query = normalize_query(query)
@@ -242,6 +276,7 @@ async def answer_query(
     use_cache: bool = True,
     persist: bool = True,
     trace: Optional[dict] = None,
+    retrieval: str = "v1",
 ) -> dict:
     """Run the full RAG pipeline. Returns a dict for ChatResponse.
 
@@ -253,7 +288,7 @@ async def answer_query(
     trace = {} if trace is None else trace
     factory = get_session_factory()
     cached_info, results, messages, query_embedding = await _prepare(
-        query, session_id, history=history, use_cache=use_cache, trace=trace,
+        query, session_id, history=history, use_cache=use_cache, trace=trace, retrieval=retrieval,
     )
 
     if cached_info is not None:
@@ -299,13 +334,14 @@ async def answer_query_stream(
     use_cache: bool = True,
     persist: bool = True,
     trace: Optional[dict] = None,
+    retrieval: str = "v1",
 ):
     """Run the full RAG pipeline and yield SSE event dicts. Keyword arguments as in ``answer_query``."""
     start = time.monotonic()
     trace = {} if trace is None else trace
     factory = get_session_factory()
     cached_info, results, messages, query_embedding = await _prepare(
-        query, session_id, history=history, use_cache=use_cache, trace=trace,
+        query, session_id, history=history, use_cache=use_cache, trace=trace, retrieval=retrieval,
     )
 
     if cached_info is not None:

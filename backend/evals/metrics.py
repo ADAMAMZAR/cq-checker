@@ -86,7 +86,10 @@ def expected_page_sets(row: dict, documents: Dict[str, dict]) -> Tuple[Dict[str,
 
 
 def retrieved_page_set(retrieved: Iterable[dict]) -> PageSet:
-    return {(item["document_id"], page) for item in retrieved for page in item["pages"]}
+    """Pages the answer had evidence for, including pages a cluster-collapsed page stands in for."""
+    pages = {(item["document_id"], page) for item in retrieved for page in item["pages"]}
+    pages |= {(c["document_id"], page) for item in retrieved for c in item.get("covers", []) for page in c["pages"]}
+    return pages
 
 
 def _ratio(part: int, whole: int) -> Optional[float]:

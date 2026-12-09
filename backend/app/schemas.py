@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field
-from typing import Optional, List
+from typing import Literal, Optional, List
 
 class SupplierEntry(BaseModel):
     supplier_id: int = Field(..., description="Unique sequential integer ID of the supplier")
@@ -207,6 +207,9 @@ class RetrievalTestRequest(BaseModel):
     vector_weight: float = 0.6
     bm25_weight: float = 0.4
     region_filter: Optional[str] = None
+    # "v2" runs the same retrieval as chat does with retrieval="v2"; the weights, k and window_size
+    # above only tune v1.
+    retrieval: Literal["v1", "v2"] = "v1"
 
 
 class ChatSource(BaseModel):

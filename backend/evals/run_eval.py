@@ -3,6 +3,7 @@
 Run from backend/:
     python -m evals.run_eval --mode retrieval     # no answer generation
     python -m evals.run_eval --mode full
+    python -m evals.run_eval --mode retrieval --retrieval v2    # redesigned retrieval
 
 Reads documents from the configured database. Writes nothing to it: the semantic
 cache and all logging are switched off.
@@ -58,16 +59,16 @@ async def load_documents() -> Dict[str, dict]:
         return {str(doc_id): {"title": title, "checksum": checksum} for doc_id, title, checksum in result.all()}
 
 
-async def _run_pipeline(row: dict, mode: str, trace: dict) -> dict:
+async def _run_pipeline(row: dict, mode: str, trace: dict, retrieval: str = "v1") -> dict:
     history = row.get("history", [])
     if mode == "retrieval":
         start = time.monotonic()
-        await orchestrator._prepare(row["query"], None, history=history, use_cache=False, trace=trace)
+        await orchestrator._prepare(row["query"], None, history=history, use_cache=False, trace=trace, retrieval=retrieval)
         trace["total_ms"] = elapsed_ms(start)
         return {}
     final = {}
     async for event in orchestrator.answer_query_stream(
-        row["query"], history=history, use_cache=False, persist=False, trace=trace,
+        row["query"], history=history, use_cache=False, persist=False, trace=trace, retrieval=retrieval,
     ):
         if event.get("done"):
             final = event
@@ -88,7 +89,7 @@ async def evaluate_row(row: dict, documents: Dict[str, dict], failures: _Embeddi
     failures_before = failures.count
     result = {"id": row["id"], "category": row["category"], "query": row["query"]}
     try:
-        final = await _run_pipeline(row, args.mode, trace)
+        final = await _run_pipeline(row, args.mode, trace, args.retrieval)
     except Exception as e:
         return {**result, "invalid": f"pipeline error: {type(e).__name__}: {e}"}
 
@@ -98,7 +99,9 @@ async def evaluate_row(row: dict, documents: Dict[str, dict], failures: _Embeddi
     result.update(
         {key: trace.get(key) for key in (
             "path", "detected_region", "target_regions", "retrieved", "ttft_ms", "total_ms",
-            "input_tokens", "output_tokens", "cost_usd", "llm_error")},
+            "input_tokens", "output_tokens", "cost_usd", "llm_error",
+            "breadth", "rerank_fallback", "rerank_error", "candidates", "pages_by_region", "empty_regions",
+            "expanded_pages", "collapsed_pages", "budget_dropped_pages")},
         stage_ms=trace.get("stage_ms", {}),
         routing_correct=None if intercepted else set(routed) == set(row["expected_regions"]),
         **metrics.score_retrieval(expected, metrics.retrieved_page_set(trace.get("retrieved", []))),
@@ -149,7 +152,7 @@ async def run(rows: List[dict], args) -> dict:
         documents = await load_documents()
         # Discarded: the first request pays for opening connections and clients.
         try:
-            await _run_pipeline(rows[0], args.mode, {})
+            await _run_pipeline(rows[0], args.mode, {}, args.retrieval)
         except Exception as e:
             # The same row runs again below, where its error is recorded.
             logging.getLogger(__name__).warning("Warm-up failed: %s", type(e).__name__)
@@ -164,6 +167,7 @@ async def run(rows: List[dict], args) -> dict:
         "created_at": datetime.now(timezone.utc).isoformat(),
         "git_sha": _git_sha(),
         "mode": args.mode,
+        "retrieval": args.retrieval,
         "chat_model": settings.gemini_chat_model,
         "embedding_model": settings.gemini_embedding_model,
         "summary": metrics.summarize(results),
@@ -175,6 +179,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--golden", default=str(EVALS_DIR / "golden.jsonl"))
     parser.add_argument("--mode", choices=("retrieval", "full"), default="retrieval")
+    parser.add_argument("--retrieval", choices=("v1", "v2"), default="v1", help="v1 = current pipeline, v2 = redesigned retrieval")
     parser.add_argument("--include-unreviewed", action="store_true", help="also run rows marked needs_review")
     parser.add_argument("--judge", action="store_true", help="LLM faithfulness check (full mode, extra cost)")
     parser.add_argument("--judge-model", default=settings.gemini_extraction_model)

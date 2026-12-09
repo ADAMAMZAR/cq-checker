@@ -9,7 +9,11 @@ from contextlib import contextmanager
 from typing import List
 
 # Trace keys stored in chat_logs.trace; timings and tokens have their own columns.
-LOGGED_KEYS = ("path", "detected_region", "detected_lang", "target_regions", "retrieved", "llm_error")
+LOGGED_KEYS = (
+    "path", "detected_region", "detected_lang", "target_regions", "retrieved", "llm_error",
+    "retrieval", "scope_reason", "breadth", "rerank_fallback", "rerank_error", "candidates",
+    "pages_by_region", "empty_regions", "expanded_pages", "collapsed_pages", "budget_dropped_pages",
+)
 
 
 def elapsed_ms(start: float) -> int:
@@ -38,6 +42,8 @@ def summarize_results(results: List[dict]) -> List[dict]:
             "seed_pages": r.get("seed_pages") or [r.get("page_number")],
             "region": r.get("region", "GENERAL"),
             "score": round(float(r.get("combined_score") or 0.0), 4),
+            **({"covers": [{"document_id": str(c["document_id"]), "pages": [c["page"]]} for c in r["covers"]]}
+               if r.get("covers") else {}),
         }
         for r in results
     ]

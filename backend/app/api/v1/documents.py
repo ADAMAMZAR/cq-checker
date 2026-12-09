@@ -25,6 +25,8 @@ from app.services.ingest import (
     ingest_document,
     test_ingest_document,
 )
+from app.services.rag import pipeline_v2
+from app.services.rag.scope import REGION_ORDER
 from app.services.region_router import classify_query_intent
 from app.services.timezones import to_malaysia
 
@@ -324,11 +326,42 @@ async def update_document_region(document_id: str, payload: UpdateDocumentRegion
         }
 
 
+async def _test_retrieval_v2(query_text: str, region_filter: Optional[str]) -> dict:
+    """Run the redesigned retrieval exactly as chat does, and report each stage's timing."""
+    regions = None
+    if region_filter and region_filter.upper() not in ("AUTO", "ALL"):
+        regions = [region_filter.upper()]
+    elif region_filter and region_filter.upper() == "ALL":
+        regions = list(REGION_ORDER)
+    trace: dict = {}
+    start_time = time.monotonic()
+    async with get_session_factory()() as session:
+        results, scope = await pipeline_v2.retrieve(session, query_text, None, trace, regions=regions)
+    return {
+        "query": query_text,
+        "retrieval": "v2",
+        "latency_ms": round((time.monotonic() - start_time) * 1000, 2),
+        "detected_region": scope.detected_region,
+        "target_regions": scope.target_regions,
+        "output_lang_name": scope.output_lang_name,
+        "stage_ms": trace.get("stage_ms", {}),
+        "rerank_fallback": trace.get("rerank_fallback"),
+        "breadth": trace.get("breadth"),
+        "pages_by_region": trace.get("pages_by_region"),
+        "empty_regions": trace.get("empty_regions"),
+        "seed_hits_count": sum(len(r["seed_pages"]) for r in results),
+        "results": [{**r, "window_content": r["parent_content"], "document_id": str(r["document_id"])} for r in results],
+    }
+
+
 @router.post("/api/retrieval/test", tags=["Document Ingestion / RAG"])
 async def test_retrieval(payload: RetrievalTestRequest):
     query_text = payload.query.strip()
     if not query_text:
         raise HTTPException(status_code=400, detail="Query text cannot be empty.")
+
+    if payload.retrieval == "v2":
+        return await _test_retrieval_v2(query_text, payload.region_filter)
 
     start_time = time.monotonic()
     query_embedding = embeddings.embed_text(query_text)
