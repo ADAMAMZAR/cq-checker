@@ -60,7 +60,7 @@ class TestSettingsFromEnv:
     def test_neon_database_url_from_env(self, monkeypatch):
         monkeypatch.setenv("NEON_DATABASE_URL", "postgresql+asyncpg://user:pass@host:5432/db")
         from app.config import Settings
-        s = Settings()
+        s = Settings(_env_file=None)  # ignore backend/.env, which wins over the environment
         assert s.neon_database_url == "postgresql+asyncpg://user:pass@host:5432/db"
 
     def test_ai_keys_from_env(self, monkeypatch):
@@ -68,7 +68,7 @@ class TestSettingsFromEnv:
         monkeypatch.setenv("MINIMAX_API_KEY", "minimax-456")
         monkeypatch.setenv("GEMINI_CHAT_MODEL", "gemini-3.5-flash-lite")
         from app.config import Settings
-        s = Settings()
+        s = Settings(_env_file=None)  # ignore backend/.env, which wins over the environment
         assert s.gemini_api_key == "gemini-123"
         assert s.minimax_api_key == "minimax-456"
         assert s.gemini_chat_model == "gemini-3.5-flash-lite"
@@ -76,5 +76,5 @@ class TestSettingsFromEnv:
     def test_upload_dir_from_env(self, monkeypatch):
         monkeypatch.setenv("UPLOAD_DIR", "/tmp/test-uploads")
         from app.config import Settings
-        s = Settings()
+        s = Settings(_env_file=None)  # ignore backend/.env, which wins over the environment
         assert s.upload_dir == "/tmp/test-uploads"
