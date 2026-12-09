@@ -145,6 +145,7 @@ async def hybrid_search(
             "parent_content": stitched_content,
             "page_number": s["page_number"],
             "seed_pages": seed_pages,
+            "context_pages": sorted(p for p, txt in avail_pages.items() if txt.strip()),
             "page_number_start": p_start,
             "page_number_end": p_end,
             "document_id": d_id,

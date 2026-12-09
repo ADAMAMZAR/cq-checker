@@ -57,3 +57,5 @@ playwright-report/
 .gemini/
 skills-lock.json
 rag-doc/
+# RAG evaluation output (contains user questions and answers)
+backend/evals/results/

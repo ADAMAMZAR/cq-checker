@@ -19,6 +19,7 @@ _client: Optional[genai.Client] = None
 
 INPUT_RATE = 0.30 / 1_000_000
 OUTPUT_RATE = 2.50 / 1_000_000
+STREAM_MAX_OUTPUT_TOKENS = 768
 
 
 def _get_client() -> genai.Client:
@@ -77,7 +78,7 @@ def _iter_gemini_stream(messages: List[dict]):
         config=types.GenerateContentConfig(
             system_instruction=system,
             temperature=0.2,
-            max_output_tokens=768,
+            max_output_tokens=STREAM_MAX_OUTPUT_TOKENS,
         ),
     )
     parts = []

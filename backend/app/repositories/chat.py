@@ -74,6 +74,9 @@ class ChatLogRepository:
         cached_query_id: Optional[UUID] = None,
         cached_query_text: Optional[str] = None,
         latency_ms: int = 0,
+        ttft_ms: Optional[int] = None,
+        stage_ms: Optional[dict] = None,
+        trace: Optional[dict] = None,
     ) -> ChatLog:
         record = ChatLog(
             query_text=query_text,
@@ -84,6 +87,9 @@ class ChatLogRepository:
             cached_query_id=cached_query_id,
             cached_query_text=cached_query_text,
             latency_ms=latency_ms,
+            ttft_ms=ttft_ms,
+            stage_ms=stage_ms,
+            trace=trace,
         )
         self.session.add(record)
         await self.session.commit()

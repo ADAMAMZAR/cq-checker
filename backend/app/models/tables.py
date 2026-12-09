@@ -287,6 +287,9 @@ class ChatLog(Base):
     cached_query_id = Column(UUID(as_uuid=True), ForeignKey("query_cache.id", ondelete="SET NULL"), nullable=True, index=True)
     cached_query_text = Column(Text, nullable=True)
     latency_ms = Column(Integer, nullable=False, default=0)
+    ttft_ms = Column(Integer, nullable=True)  # streaming requests only
+    stage_ms = Column(JSONB(none_as_null=True), nullable=True)
+    trace = Column(JSONB(none_as_null=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     cached_query = relationship("QueryCache")

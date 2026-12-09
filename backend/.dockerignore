@@ -8,3 +8,4 @@ tests/
 uploads/
 temp_ariba_downloads/
 *.log
+evals/results/

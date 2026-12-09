@@ -18,6 +18,7 @@ from app.services.rag.client import (
     _fallback_answer,
     _iter_gemini_stream,
 )
+from app.services.rag.tracing import logged_fields, record_stage, summarize_results, timed
 
 logger = logging.getLogger(__name__)
 
@@ -47,21 +48,35 @@ async def _log(
     latency_ms: int,
     cached_query_id=None,
     cached_query_text=None,
+    trace: Optional[dict] = None,
 ) -> None:
+    trace = trace or {}
     try:
         async with factory() as session:
             await ChatLogRepository(session).add(
                 query, in_t, out_t, cost, cache_hit=cache_hit, latency_ms=latency_ms,
                 cached_query_id=cached_query_id, cached_query_text=cached_query_text,
+                ttft_ms=trace.get("ttft_ms"), stage_ms=trace.get("stage_ms"),
+                trace=logged_fields(trace) or None,
             )
     except Exception as e:
         logger.error(f"Failed to write chat log: {e}")
 
 
-async def _prepare(query: str, session_id: Optional[str]):
+async def _prepare(
+    query: str,
+    session_id: Optional[str],
+    *,
+    history: Optional[List[dict]] = None,
+    use_cache: bool = True,
+    trace: Optional[dict] = None,
+):
     """Shared front-half: fast interceptor -> embed -> cache check -> retrieval -> build LLM messages."""
-    intercepted = _check_fast_rule_interceptor(query)
+    trace = {} if trace is None else trace
+    with timed(trace, "interceptor"):
+        intercepted = _check_fast_rule_interceptor(query)
     if intercepted:
+        trace["path"] = "interceptor"
         return {
             "response": intercepted["answer"],
             "id": None,
@@ -70,24 +85,32 @@ async def _prepare(query: str, session_id: Optional[str]):
 
     factory = get_session_factory()
     norm_query = normalize_query(query)
-    query_embedding = embeddings.embed_text(norm_query)
+    with timed(trace, "embed"):
+        query_embedding = embeddings.embed_text(norm_query)
 
     intent = classify_query_intent(query)
+    for key in ("detected_region", "detected_lang", "target_regions"):
+        trace[key] = intent[key]
 
     async with factory() as session:
-        cache_repo = CacheRepository(session)
-        cached = await cache_repo.find_cached(
-            query_embedding, threshold=0.93, ttl_days=settings.query_cache_ttl_days,
-        )
-        results = await hybrid_search(
-            session, query_embedding, query, k=3, window_size=5,
-            target_regions=intent["target_regions"],
-        )
+        cached = None
+        if use_cache:
+            with timed(trace, "cache_lookup"):
+                cached = await CacheRepository(session).find_cached(
+                    query_embedding, threshold=0.93, ttl_days=settings.query_cache_ttl_days,
+                )
+        with timed(trace, "search"):
+            results = await hybrid_search(
+                session, query_embedding, query, k=3, window_size=5,
+                target_regions=intent["target_regions"],
+            )
+        trace["retrieved"] = summarize_results(results)
         result_summary = [(r['title'], f"pages {r.get('page_number_start')}-{r.get('page_number_end')}", r.get('region', 'GENERAL')) for r in results]
         logger.info(f"RAG retrieved {len(results)} windowed passages for '{query}' (Region Intent: {intent['detected_region']}): {result_summary}")
         for idx, r in enumerate(results):
             logger.info(f"Passage {idx+1} ({r['title']} p.{r['page_number']} [{r.get('region', 'GENERAL')}]): {(r.get('parent_content') or '')[:150]}")
         if cached:
+            trace["path"] = "cache"
             return {
                 "response": cached.cached_response,
                 "id": cached.id,
@@ -102,8 +125,11 @@ async def _prepare(query: str, session_id: Optional[str]):
             f"If query is in English, reply in English prioritizing {intent['detected_region']} guidelines."
         )
         messages = [{"role": "system", "content": system_content}]
-        if session_id:
-            messages.extend(await _load_history(factory, session_id, limit=6))
+        if history is not None:
+            messages.extend(history[-6:])
+        elif session_id:
+            with timed(trace, "history_load"):
+                messages.extend(await _load_history(factory, session_id, limit=6))
         messages.append({
             "role": "user",
             "content": f"Question: {query}\n\nRelevant passages:\n{_build_context(results)}",
@@ -125,30 +151,51 @@ async def _finalize(
     cached_query_id=None,
     cached_query_text=None,
     sources: Optional[List[dict]] = None,
+    *,
+    trace: dict,
+    use_cache: bool = True,
+    persist: bool = True,
+    streaming: bool = False,
 ):
-    """Shared back-half: write cache (on miss), cost log, append history. Returns assistant message ID."""
-    if not cache_hit and query_embedding:
-        async with factory() as session:
-            await CacheRepository(session).put(query, answer, query_embedding)
-    await _log(factory, query, in_tokens, out_tokens, cost,
-               cache_hit=cache_hit, latency_ms=latency(start),
-               cached_query_id=cached_query_id, cached_query_text=cached_query_text)
+    """Shared back-half: write cache (on miss), append history, cost log. Returns assistant message ID."""
+    if persist and use_cache and not cache_hit and query_embedding:
+        with timed(trace, "cache_write"):
+            async with factory() as session:
+                await CacheRepository(session).put(query, answer, query_embedding)
+    # Taken before the history writes so latency_ms keeps its original meaning.
+    latency_ms = latency(start)
+    trace.update(total_ms=latency_ms, input_tokens=in_tokens, output_tokens=out_tokens, cost_usd=cost)
     assistant_msg_id = None
-    if session_id:
-        await _append_history(factory, session_id, "user", query)
-        assistant_msg = await _append_history(factory, session_id, "assistant", answer, sources=sources)
-        assistant_msg_id = str(assistant_msg.id) if assistant_msg else None
+    try:
+        if persist and session_id:
+            with timed(trace, "history_write"):
+                await _append_history(factory, session_id, "user", query)
+                assistant_msg = await _append_history(factory, session_id, "assistant", answer, sources=sources)
+            assistant_msg_id = str(assistant_msg.id) if assistant_msg else None
+    finally:
+        # Cached and intercepted answers reach a streaming client only after these writes.
+        if streaming:
+            trace.setdefault("ttft_ms", latency(start))
+        if persist:
+            await _log(factory, query, in_tokens, out_tokens, cost,
+                       cache_hit=cache_hit, latency_ms=latency_ms,
+                       cached_query_id=cached_query_id, cached_query_text=cached_query_text,
+                       trace=trace)
     return assistant_msg_id
 
 
-async def _generate(messages: Optional[List[dict]], results: List[dict]) -> tuple:
+async def _generate(messages: Optional[List[dict]], results: List[dict], trace: dict) -> tuple:
     if messages:
         try:
-            answer, in_tokens, out_tokens = _call_gemini(messages)
+            with timed(trace, "llm_total"):
+                answer, in_tokens, out_tokens = _call_gemini(messages)
             cost = _calculate_cost(in_tokens, out_tokens)
+            trace["path"] = "llm"
             return answer, in_tokens, out_tokens, cost
         except Exception as e:
+            trace["llm_error"] = type(e).__name__
             logger.warning(f"Gemini chat failed ({e}) — using grounded fallback.")
+    trace["path"] = "fallback"
     answer = _fallback_answer(results)
     return answer, 0, 0, 0.0
 
@@ -187,11 +234,27 @@ def _build_debug_tracing(results: List[dict], messages: Optional[List[dict]], so
     }
 
 
-async def answer_query(query: str, session_id: Optional[str] = None) -> dict:
-    """Run the full RAG pipeline. Returns a dict for ChatResponse."""
+async def answer_query(
+    query: str,
+    session_id: Optional[str] = None,
+    *,
+    history: Optional[List[dict]] = None,
+    use_cache: bool = True,
+    persist: bool = True,
+    trace: Optional[dict] = None,
+) -> dict:
+    """Run the full RAG pipeline. Returns a dict for ChatResponse.
+
+    The keyword-only arguments are for evaluation: ``history`` replaces the stored
+    session history, ``use_cache=False`` bypasses the semantic cache,
+    ``persist=False`` writes nothing, and ``trace`` is filled with timings.
+    """
     start = time.monotonic()
+    trace = {} if trace is None else trace
     factory = get_session_factory()
-    cached_info, results, messages, query_embedding = await _prepare(query, session_id)
+    cached_info, results, messages, query_embedding = await _prepare(
+        query, session_id, history=history, use_cache=use_cache, trace=trace,
+    )
 
     if cached_info is not None:
         reindexed_answer, final_sources = _reindex_citations(cached_info["response"], results)
@@ -199,7 +262,7 @@ async def answer_query(query: str, session_id: Optional[str] = None) -> dict:
         msg_id = await _finalize(factory, query, reindexed_answer, query_embedding, 0, 0, 0.0,
                         cache_hit=True, start=start, session_id=session_id,
                         cached_query_id=cached_info["id"], cached_query_text=cached_info["query_text"],
-                        sources=final_sources)
+                        sources=final_sources, trace=trace, use_cache=use_cache, persist=persist)
         return {
             "answer": reindexed_answer,
             "sources": final_sources,
@@ -210,12 +273,12 @@ async def answer_query(query: str, session_id: Optional[str] = None) -> dict:
             "debug_tracing": debug_info,
         }
 
-    answer, in_tokens, out_tokens, cost = await _generate(messages, results)
+    answer, in_tokens, out_tokens, cost = await _generate(messages, results, trace)
     reindexed_answer, final_sources = _reindex_citations(answer, results)
     debug_info = _build_debug_tracing(results, messages, final_sources)
     msg_id = await _finalize(factory, query, reindexed_answer, query_embedding, in_tokens, out_tokens,
                     cost, cache_hit=False, start=start, session_id=session_id,
-                    sources=final_sources)
+                    sources=final_sources, trace=trace, use_cache=use_cache, persist=persist)
 
     return {
         "answer": reindexed_answer,
@@ -228,11 +291,22 @@ async def answer_query(query: str, session_id: Optional[str] = None) -> dict:
     }
 
 
-async def answer_query_stream(query: str, session_id: Optional[str] = None):
-    """Run the full RAG pipeline and yield SSE event dicts."""
+async def answer_query_stream(
+    query: str,
+    session_id: Optional[str] = None,
+    *,
+    history: Optional[List[dict]] = None,
+    use_cache: bool = True,
+    persist: bool = True,
+    trace: Optional[dict] = None,
+):
+    """Run the full RAG pipeline and yield SSE event dicts. Keyword arguments as in ``answer_query``."""
     start = time.monotonic()
+    trace = {} if trace is None else trace
     factory = get_session_factory()
-    cached_info, results, messages, query_embedding = await _prepare(query, session_id)
+    cached_info, results, messages, query_embedding = await _prepare(
+        query, session_id, history=history, use_cache=use_cache, trace=trace,
+    )
 
     if cached_info is not None:
         reindexed_answer, final_sources = _reindex_citations(cached_info["response"], results)
@@ -240,7 +314,7 @@ async def answer_query_stream(query: str, session_id: Optional[str] = None):
         msg_id = await _finalize(factory, query, reindexed_answer, query_embedding, 0, 0, 0.0,
                         cache_hit=True, start=start, session_id=session_id,
                         cached_query_id=cached_info["id"], cached_query_text=cached_info["query_text"],
-                        sources=final_sources)
+                        sources=final_sources, trace=trace, use_cache=use_cache, persist=persist, streaming=True)
         yield {"delta": reindexed_answer}
         yield {"done": True, "answer": reindexed_answer, "sources": final_sources, "cost_usd": 0.0,
                "cache_hit": True, "session_id": session_id, "message_id": msg_id, "debug_tracing": debug_info}
@@ -249,6 +323,7 @@ async def answer_query_stream(query: str, session_id: Optional[str] = None):
     in_tokens = 0
     out_tokens = 0
     if messages:
+        llm_start = time.monotonic()
         try:
             parts = []
             for text, usage in _iter_gemini_stream(messages):
@@ -256,15 +331,25 @@ async def answer_query_stream(query: str, session_id: Optional[str] = None):
                     in_tokens = int(usage.get("prompt_tokens", 0))
                     out_tokens = int(usage.get("completion_tokens", 0))
                 else:
+                    if not parts:
+                        record_stage(trace, "llm_ttft", llm_start)
+                    trace.setdefault("ttft_ms", latency(start))
                     parts.append(text)
                     yield {"delta": text}
             answer = "".join(parts)
+            trace["path"] = "llm"
+            record_stage(trace, "llm_total", llm_start)
         except Exception as e:
             logger.warning(f"Gemini stream failed ({e}) — using grounded fallback.")
+            trace.update(path="fallback", llm_error=type(e).__name__)
+            record_stage(trace, "llm_total", llm_start)
             answer = _fallback_answer(results)
+            trace.setdefault("ttft_ms", latency(start))
             yield {"delta": answer}
     else:
+        trace["path"] = "fallback"
         answer = _fallback_answer(results)
+        trace.setdefault("ttft_ms", latency(start))
         yield {"delta": answer}
 
     reindexed_answer, final_sources = _reindex_citations(answer, results)
@@ -272,7 +357,7 @@ async def answer_query_stream(query: str, session_id: Optional[str] = None):
     debug_info = _build_debug_tracing(results, messages, final_sources)
     msg_id = await _finalize(factory, query, reindexed_answer, query_embedding, in_tokens, out_tokens,
                     cost, cache_hit=False, start=start, session_id=session_id,
-                    sources=final_sources)
+                    sources=final_sources, trace=trace, use_cache=use_cache, persist=persist, streaming=True)
     yield {"done": True, "answer": reindexed_answer, "sources": final_sources, "cost_usd": round(cost, 6),
            "cache_hit": False, "session_id": session_id, "message_id": msg_id, "debug_tracing": debug_info}
 
