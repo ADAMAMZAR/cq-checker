@@ -149,7 +149,7 @@ class DocumentPage(Base):
     search_tsv = Column(
         "search_tsv",
         TSVECTOR,
-        Computed("to_tsvector('simple', coalesce(search_text, ''))"),
+        Computed("to_tsvector('simple', coalesce(search_text, ''))", persisted=True),
         nullable=False,
     )
     token_count = Column(Integer, nullable=True)

@@ -1,6 +1,10 @@
 import os
+from pathlib import Path
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+_ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
 
 
 class Settings(BaseSettings):
@@ -37,8 +41,15 @@ class Settings(BaseSettings):
     internal_api_secret: str = Field(default="dev-internal-secret-cq-checker", validation_alias="INTERNAL_API_SECRET")
     allowed_origins: str = Field(default="http://localhost:3000", validation_alias="ALLOWED_ORIGINS")
 
+    @classmethod
+    def settings_customise_sources(cls, settings_cls, init_settings, env_settings, dotenv_settings, file_secret_settings):
+        # backend/.env wins over OS environment variables. A key exported in the user's shell
+        # profile for another tool (for example a free-tier GEMINI_API_KEY) must never override
+        # this project's own key. Deployed environments have no .env file, so their variables apply.
+        return init_settings, dotenv_settings, env_settings, file_secret_settings
+
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=_ENV_FILE,
         env_file_encoding="utf-8",
         extra="ignore",
     )
