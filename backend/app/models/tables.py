@@ -17,10 +17,11 @@ from sqlalchemy import (
     ForeignKey,
     Computed,
     CheckConstraint,
+    Date,
     func,
 )
-from sqlalchemy.dialects.postgresql import UUID, JSONB, TSVECTOR
-from sqlalchemy.orm import relationship
+from sqlalchemy.dialects.postgresql import ARRAY, UUID, JSONB, TSVECTOR
+from sqlalchemy.orm import deferred, relationship
 from pgvector.sqlalchemy import Vector
 
 from app.db.session import Base
@@ -65,6 +66,26 @@ class DocumentFolder(Base):
     documents = relationship("Document", back_populates="folder")
 
 
+class DocGroup(Base):
+    """The regional versions of one document (e.g. "Supplier Registration Guide")."""
+    __tablename__ = "doc_groups"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=_new_uuid)
+    name = Column(String(255), nullable=False, unique=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    documents = relationship("Document", back_populates="doc_group")
+
+
+class PageCluster(Base):
+    """Pages that say the same thing across the regional versions of a doc group."""
+    __tablename__ = "page_clusters"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=_new_uuid)
+    doc_group_id = Column(UUID(as_uuid=True), ForeignKey("doc_groups.id", ondelete="CASCADE"), nullable=True, index=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
 class Document(Base):
     __tablename__ = "documents"
 
@@ -73,6 +94,14 @@ class Document(Base):
     folder_id = Column(UUID(as_uuid=True), ForeignKey("document_folders.id", ondelete="SET NULL"), nullable=True, index=True)
     title = Column(String(255), nullable=False)
     region = Column(String(20), nullable=False, default="GENERAL", index=True)
+    # Redesign columns. Nothing reads them until retrieval switches over; `region` stays authoritative.
+    doc_group_id = Column(UUID(as_uuid=True), ForeignKey("doc_groups.id", ondelete="SET NULL"), nullable=True, index=True)
+    regions = Column(ARRAY(Text), nullable=True)
+    language = Column(String(10), nullable=True)
+    doc_type = Column(String(20), nullable=True)
+    version = Column(String(50), nullable=True)
+    effective_date = Column(Date, nullable=True)
+    status = Column(String(20), nullable=False, default="active", server_default="active")
     input_tokens = Column(Integer, nullable=False, default=0)
     output_tokens = Column(Integer, nullable=False, default=0)
     cost_usd = Column(Numeric(12, 6), nullable=False, default=0)
@@ -80,6 +109,7 @@ class Document(Base):
 
     object_storage = relationship("ObjectStorage")
     folder = relationship("DocumentFolder", back_populates="documents")
+    doc_group = relationship("DocGroup", back_populates="documents")
     pages = relationship("DocumentPage", back_populates="document", cascade="all, delete-orphan")
 
     @property
@@ -109,6 +139,23 @@ class DocumentPage(Base):
         Computed("to_tsvector('english', content)"),
         nullable=False,
     )
+    # Redesign columns (see Document): enrichment written offline, unused by retrieval for now.
+    section_id = Column(Integer, nullable=True)
+    section_title = Column(Text, nullable=True)
+    continues_prev = Column(Boolean, nullable=True)
+    summary_en = Column(Text, nullable=True)
+    keywords_en = Column(ARRAY(Text), nullable=True)
+    search_text = Column(Text, nullable=True)
+    search_tsv = Column(
+        "search_tsv",
+        TSVECTOR,
+        Computed("to_tsvector('simple', coalesce(search_text, ''))"),
+        nullable=False,
+    )
+    token_count = Column(Integer, nullable=True)
+    enriched_at = Column(DateTime(timezone=True), nullable=True)
+    embedding_v2 = deferred(Column(Vector(1536), nullable=True))
+    cluster_id = Column(UUID(as_uuid=True), ForeignKey("page_clusters.id", ondelete="SET NULL"), nullable=True, index=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     document = relationship("Document", back_populates="pages")

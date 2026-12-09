@@ -187,3 +187,35 @@ def test_export_candidates_prefers_thumbs_down():
 
     assert [(r["query"], r["source"]) for r in rows] == [("Reset password", "thumbs_down"), ("Submit quote", "chat_logs")]
     assert all(validate_row(r) == [] for r in rows)
+
+
+def _result(*hits, target=None, invalid=None):
+    row = {"id": "q1", "target_regions": target,
+           "retrieved": [{"document_id": d, "pages": p, "region": "AU"} for d, p in hits]}
+    if invalid:
+        row["invalid"] = invalid
+    return {"rows": [row]}
+
+
+def test_compare_flags_any_change_in_retrieval_or_routing():
+    from evals.compare import differences
+    base = _result(("d1", [1, 2]))
+    assert differences(base, _result(("d1", [1, 2]))) == []
+    assert differences(base, _result(("d1", [1, 2, 3]))) == ["q1: retrieved pages differ"]
+    assert differences(base, _result(("d1", [1, 2]), target=["AU"])) == ["q1: routing None -> ['AU']"]
+    assert "invalid row" in differences(base, _result(invalid="embedding call failed"))[0]
+    assert differences(base, {"rows": []}) == ["q1: missing from new run"]
+
+
+def _scored(*hits):
+    return {"rows": [{"id": "q1", "target_regions": None,
+                      "retrieved": [{"document_id": d, "pages": [1], "region": "AU", "score": sc} for d, sc in hits]}]}
+
+
+def test_compare_ignores_a_swap_of_nearly_tied_results_only():
+    from evals.compare import differences
+    base = _scored(("d1", 0.4322), ("d2", 0.4312))
+    assert differences(base, _scored(("d2", 0.4344), ("d1", 0.4331))) == []
+    far = _scored(("d1", 0.50), ("d2", 0.40))
+    assert differences(far, _scored(("d2", 0.40), ("d1", 0.50))) == ["q1: retrieved pages differ"]
+    assert differences(base, _scored(("d1", 0.4322), ("d3", 0.4312))) == ["q1: retrieved pages differ"]
