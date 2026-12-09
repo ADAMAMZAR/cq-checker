@@ -28,11 +28,14 @@ RERANK_TIMEOUT_S = 6.0
 FALLBACK_PER_REGION = 6
 MAX_KEYWORDS = 8
 
+EARLIER = """Earlier in this conversation the user asked: {earlier}
+Use that only to understand what the question above refers to. If the question has its own topic, ignore the earlier one.
+"""
 PROMPT = """You select the pages of supplier-onboarding documents that are needed to answer a question.
 Each card is one page: id | regions | document | page | section | summary | keywords.
 
 Question: {question}
-Regions the answer must cover: {regions}
+{earlier}Regions the answer must cover: {regions}
 
 Give every relevant page a relevance:
   3 = states the answer or a key step of the procedure asked about
@@ -116,6 +119,7 @@ async def rerank(
     *,
     per_region: int = PER_REGION_CARDS,
     timeout_s: float = RERANK_TIMEOUT_S,
+    earlier: Optional[str] = None,
 ) -> RerankResult:
     start = time.monotonic()
     cards = pick_cards(candidates, regions, per_region)
@@ -130,6 +134,7 @@ async def rerank(
         return done(relevance=fallback_relevance(candidates, regions), breadth="procedure", fallback=True, error="no api key")
     prompt = PROMPT.format(
         question=question, regions=", ".join(regions),
+        earlier=EARLIER.format(earlier=earlier) if earlier else "",
         cards="\n".join(card_text(i, c, regions) for i, c in enumerate(cards, 1)),
     )
     try:

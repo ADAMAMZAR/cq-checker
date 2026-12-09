@@ -44,7 +44,8 @@ def test_rerank_maps_card_ids_back_to_pages_and_ignores_unknown_ids(monkeypatch)
     cands = [cand("p1", "MY", 0.9, page=1), cand("p2", "MY", 0.8, page=2)]
 
     async def fake(prompt):
-        return FakeResponse('{"breadth": "procedure", "pages": [{"id": 2, "relevance": 3}, {"id": 9, "relevance": 3}, {"id": 1, "relevance": 7}]}')
+        return FakeResponse(
+            '{"breadth": "procedure", "pages": [{"id": 2, "relevance": 3}, {"id": 9, "relevance": 3}, {"id": 1, "relevance": 7}]}')
     monkeypatch.setattr(rr, "_generate", fake)
     result = run(rr.rerank("q", cands, ["MY"]))
     assert result.relevance == {"p2": 3} and result.breadth == "procedure" and not result.fallback
@@ -76,3 +77,18 @@ def test_rerank_falls_back_on_timeout(monkeypatch):
 def test_no_candidates_is_not_a_fallback():
     result = run(rr.rerank("q", [], ["MY"]))
     assert result.relevance == {} and not result.fallback
+
+
+def test_earlier_question_is_passed_to_the_prompt_separately(monkeypatch):
+    seen = {}
+
+    async def fake(prompt):
+        seen["prompt"] = prompt
+        return FakeResponse('{"breadth": "narrow", "pages": []}')
+    monkeypatch.setattr(rr, "_generate", fake)
+    run(rr.rerank("And in Taiwan?", [cand("p1", "TW", 0.9)], ["TW"], earlier="How do I self-register?"))
+    assert "Question: And in Taiwan?" in seen["prompt"]
+    assert "the user asked: How do I self-register?" in seen["prompt"]
+    assert "ignore the earlier one" in seen["prompt"]
+    run(rr.rerank("How do I reset it?", [cand("p1", "TW", 0.9)], ["TW"]))
+    assert "Earlier in this conversation" not in seen["prompt"]

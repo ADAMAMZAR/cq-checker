@@ -13,7 +13,7 @@ from app.repositories.retrieval_v2 import fetch_candidates
 from app.services import embeddings
 from app.services.rag.interceptor import normalize_query
 from app.services.rag.rerank import rerank
-from app.services.rag.scope import REGION_ORDER, Scope, resolve_scope, search_text
+from app.services.rag.scope import REGION_ORDER, Scope, earlier_question, resolve_scope, search_text
 from app.services.rag.selection import select_evidence
 from app.services.rag.tracing import timed
 
@@ -44,7 +44,7 @@ async def retrieve(
     with timed(trace, "search"):
         found = await fetch_candidates(session, embedding, text_to_search, scope.target_regions)
     with timed(trace, "rerank"):
-        reranked = await rerank(text_to_search, found.candidates, scope.target_regions)
+        reranked = await rerank(query, found.candidates, scope.target_regions, earlier=earlier_question(query, history))
     with timed(trace, "select"):
         selection = await select_evidence(session, found, reranked, scope.target_regions)
     trace.update(

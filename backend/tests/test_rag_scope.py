@@ -1,6 +1,6 @@
 import pytest
 
-from app.services.rag.scope import resolve_scope, search_text
+from app.services.rag.scope import earlier_question, resolve_scope, search_text
 
 
 @pytest.mark.parametrize("query, regions, reason", [
@@ -61,3 +61,9 @@ def test_a_question_with_its_own_topic_is_left_alone():
 def test_follow_up_without_history_is_unchanged():
     assert search_text("And in Taiwan?", []) == "And in Taiwan?"
     assert search_text("And in Taiwan?", None) == "And in Taiwan?"
+
+
+def test_earlier_question_is_only_given_to_questions_that_need_it():
+    assert earlier_question("And in Taiwan?", HISTORY) == "How do I self-register as a supplier in Australia?"
+    assert earlier_question("How do I reset my password in Taiwan?", HISTORY) is None
+    assert earlier_question("And in Taiwan?", []) is None

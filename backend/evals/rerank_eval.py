@@ -16,7 +16,7 @@ from app.repositories.retrieval_v2 import fetch_candidates
 from app.services import embeddings
 from app.services.rag.interceptor import normalize_query
 from app.services.rag.rerank import PER_REGION_CARDS, rerank
-from app.services.rag.scope import resolve_scope, search_text
+from app.services.rag.scope import earlier_question, resolve_scope, search_text
 from evals import metrics
 from evals.golden import load_golden
 from evals.run_eval import EVALS_DIR, load_documents
@@ -41,7 +41,8 @@ async def run(min_relevance: int, per_region: int) -> int:
                 text_to_search = search_text(row["query"], row.get("history"))
                 embedding = embeddings.embed_text(normalize_query(text_to_search))
                 found = await fetch_candidates(session, embedding, text_to_search, scope.target_regions)
-                result = await rerank(text_to_search, found.candidates, scope.target_regions, per_region=per_region)
+                result = await rerank(row["query"], found.candidates, scope.target_regions, per_region=per_region,
+                                      earlier=earlier_question(row["query"], row.get("history")))
                 kept_ids = {p for p, rel in result.relevance.items() if rel >= min_relevance}
                 by_id = {c.page_id: c for c in found.candidates}
                 kept = {(by_id[p].document_id, by_id[p].page_number) for p in kept_ids if p in by_id}

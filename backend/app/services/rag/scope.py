@@ -105,17 +105,23 @@ def resolve_scope(query: str) -> Scope:
 _MAX_FOLLOW_UP_TERMS = 2
 
 
-def search_text(query: str, history: Optional[Sequence[dict]] = None) -> str:
-    """The text to embed and keyword-search for `query`.
+def earlier_question(query: str, history: Optional[Sequence[dict]] = None) -> Optional[str]:
+    """The previous user question, when `query` looks like a follow-up that depends on it.
 
-    A follow-up such as "And in Taiwan?" has no topic words of its own. When it has at most
-    two significant terms and the conversation has an earlier user question, that question is
-    prepended. The region filter still comes from `resolve_scope(query)` alone.
+    A follow-up such as "And in Taiwan?" has no topic words of its own: at most two significant terms.
     """
     from app.repositories.retrieval_v2 import build_tsquery
 
     terms = [t for t in build_tsquery(query).split(" | ") if t]
     if len(terms) > _MAX_FOLLOW_UP_TERMS:
-        return query
-    previous = next((m["content"] for m in reversed(history or []) if m.get("role") == "user" and m.get("content")), None)
+        return None
+    return next((m["content"] for m in reversed(history or []) if m.get("role") == "user" and m.get("content")), None)
+
+
+def search_text(query: str, history: Optional[Sequence[dict]] = None) -> str:
+    """The text to embed and keyword-search for `query`: the earlier question first, when it is a follow-up.
+
+    The region filter still comes from `resolve_scope(query)` alone.
+    """
+    previous = earlier_question(query, history)
     return f"{previous} {query}" if previous else query
