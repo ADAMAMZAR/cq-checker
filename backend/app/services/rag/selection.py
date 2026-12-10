@@ -46,6 +46,7 @@ class Page:
     content_type: str = ""
     score: float = 0.0
     covers: List[dict] = field(default_factory=list)
+    source_page: Optional[int] = None
 
 
 @dataclass
@@ -174,12 +175,13 @@ def build_results(pages: Sequence[Page], regions: Sequence[str]) -> List[dict]:
         top = max(seeds or run, key=lambda p: (p.relevance, p.score, -p.page_number))
         run_regions = {r for p in run for r in p.regions}
         ordered = [r for r in REGION_ORDER if r in run_regions]
-        stitched = "\n\n".join(f"--- Page {p.page_number} ---\n{p.content.strip()}" for p in run if p.content.strip())
+        stitched = "\n\n".join(f"--- Page {p.source_page or p.page_number} ---\n{p.content.strip()}" for p in run if p.content.strip())
         results.append({
             "page_id": top.page_id,
             "page_content": top.content,
             "parent_content": stitched or top.content,
             "page_number": top.page_number,
+            "source_page": top.source_page,
             "seed_pages": sorted(p.page_number for p in seeds),
             "context_pages": [p.page_number for p in run if p.content.strip()],
             "page_number_start": run[0].page_number,
@@ -201,7 +203,7 @@ def build_results(pages: Sequence[Page], regions: Sequence[str]) -> List[dict]:
 
 
 _PAGE_COLUMNS = """
-    dp.id::text AS page_id, dp.document_id::text AS document_id, dp.page_number, dp.section_id,
+    dp.id::text AS page_id, dp.document_id::text AS document_id, dp.page_number, dp.source_page, dp.section_id,
     dp.cluster_id::text AS cluster_id, dp.content, d.title, d.regions AS doc_regions, d.language,
     COALESCE(os.file_url, '') AS file_url, COALESCE(os.content_type, '') AS content_type
     FROM document_pages dp JOIN documents d ON d.id = dp.document_id
@@ -269,6 +271,7 @@ async def select_evidence(
         page.content, page.chars = row.content or "", len(row.content or "")
         page.doc_regions, page.language = list(row.doc_regions or []), row.language
         page.file_url, page.content_type = row.file_url, row.content_type
+        page.source_page = row.source_page
 
     chosen, collapsed = collapse_clusters(list(pages.values()), regions)
     chosen, dropped = apply_budget(chosen, char_budget)

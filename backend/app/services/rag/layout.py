@@ -8,6 +8,7 @@ Three pieces, all pure so they can be tested without a model:
   * `MarkerParser`: turns the model's `@@LAYOUT` / `@@REGION` lines into typed events while the
     answer streams. The server writes the region headers, so they are consistent and in fixed order,
     and a region with no evidence gets a server-written "no documentation" section, not model text.
+    Inside a region's section it drops citation numbers of sources written for other regions.
   * `collapse_if_identical`: after a model-decided PER_REGION answer, merges sections that say the
     same thing, unless their exact details (emails, phones, amounts...) differ.
 """
@@ -15,7 +16,7 @@ Three pieces, all pure so they can be tested without a model:
 import re
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Set, Tuple
 
 from app.services.rag.scope import REGION_ORDER
 from app.services.page_details import extract_details
@@ -67,6 +68,14 @@ def decide_layout(results: Sequence[dict], targets: Sequence[str]) -> LayoutDeci
     return LayoutDecision(MODEL, "model", ordered, evidenced, empty)
 
 
+def foreign_sources(results: Sequence[dict], targets: Sequence[str]) -> Dict[str, Set[int]]:
+    """For each region, the source numbers that exist but are not written for it."""
+    return {
+        region: {i for i, r in enumerate(results, 1) if region not in (r.get("applies_to") or [])}
+        for region in targets
+    }
+
+
 def no_docs_text(region: str, language: str) -> str:
     lang = language if language in _NO_DOCS else "en"
     return _NO_DOCS[lang].format(name=_NAMES_BY_LANGUAGE[lang][region])
@@ -76,6 +85,8 @@ def no_docs_text(region: str, language: str) -> str:
 
 _MARKER = re.compile(r"^[\s*_#>\-]*@@\s*(LAYOUT|REGION)\s*[:=]?\s*([A-Za-z_]+)[\s*_]*$", re.IGNORECASE)
 _STRIP = "\t *_#>-"
+_IN_TEXT_CITATION = re.compile(r"([ \t]*)\[([\d \t,]+)\]")
+_UNFINISHED_CITATION = re.compile(r"[ \t]*(\[[\d \t,]*)?$")  # may still turn into one with the next chunk
 
 
 @dataclass
@@ -89,6 +100,8 @@ class Event:
 class MarkerParser:
     decision: LayoutDecision
     language: str = "en"
+    foreign: Dict[str, Set[int]] = field(default_factory=dict)  # see foreign_sources
+    removed_citations: List[str] = field(default_factory=list)  # "VN:1": source 1 was cited under Vietnam
     layout: Optional[str] = None  # what the answer actually is, once known
     violations: List[str] = field(default_factory=list)
     text: str = ""  # everything the user sees, header lines included
@@ -113,8 +126,11 @@ class MarkerParser:
             line, self._held = self._held[:newline], self._held[newline + 1:]
             events += self._line(line + "\n")
         if self._held and not self._could_be_marker(self._held):
-            events += self._emit(self._held)
-            self._held = ""
+            cut = len(self._held)
+            if self._region is not None:
+                cut = _UNFINISHED_CITATION.search(self._held).start()
+            events += self._emit(self._held[:cut])
+            self._held = self._held[cut:]
         return events
 
     def finish(self) -> List[Event]:
@@ -195,7 +211,23 @@ class MarkerParser:
         prefix = "" if not self._started else "\n"
         return [Event("section", value=region), *self._emit(f"{prefix}### {REGION_HEADERS[region]}\n\n", header=True)]
 
+    def _own_citations(self, text: str) -> str:
+        """`text` without the numbers of sources that belong to other regions than the current section."""
+        foreign = self.foreign.get(self._region, set())
+
+        def keep(match: re.Match) -> str:
+            numbers = [int(n) for n in re.findall(r"\d+", match.group(2))]
+            own = [n for n in numbers if n not in foreign]
+            if len(own) == len(numbers):
+                return match.group(0)
+            self.removed_citations += [f"{self._region}:{n}" for n in numbers if n in foreign]
+            return f"{match.group(1)}[{', '.join(map(str, own))}]" if own else ""
+
+        return _IN_TEXT_CITATION.sub(keep, text)
+
     def _emit(self, text: str, header: bool = False) -> List[Event]:
+        if self._region is not None and not header:
+            text = self._own_citations(text)
         if not text:
             return []
         if not self._started and not text.strip():

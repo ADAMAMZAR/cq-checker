@@ -131,6 +131,8 @@ class DocumentPage(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, default=_new_uuid)
     document_id = Column(UUID(as_uuid=True), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True)
     page_number = Column(Integer, nullable=False)
+    # Page of the linked file this chunk came from, when it differs from page_number (question chunks).
+    source_page = Column(Integer, nullable=True)
     content = Column(Text, nullable=False)
     embedding = Column(Vector(1536), nullable=True)
     tsv_content = Column(

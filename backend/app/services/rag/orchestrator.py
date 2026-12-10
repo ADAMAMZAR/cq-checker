@@ -24,7 +24,7 @@ from app.services.rag.client import (
     STREAM_MAX_OUTPUT_TOKENS,
     V2_MAX_OUTPUT_TOKENS,
 )
-from app.services.rag.layout import Event, MarkerParser, collapse_if_identical, decide_layout
+from app.services.rag.layout import Event, MarkerParser, collapse_if_identical, decide_layout, foreign_sources
 from app.services.rag.prompt_v2 import build_evidence, build_system_prompt
 from app.services.rag.tracing import logged_fields, record_stage, summarize_results, timed
 from app.services.rag import pipeline_v2
@@ -125,7 +125,10 @@ async def _prepare_v2(
     trace["retrieved"] = summarize_results(results)
     logger.info(f"RAG v2 retrieved {len(results)} passages for '{query}' (regions {scope.target_regions}, {scope.reason})")
     decision = decide_layout(results, scope.target_regions)
-    trace["_v2"] = {"decision": decision, "language": scope.detected_lang}
+    trace["_v2"] = {
+        "decision": decision, "language": scope.detected_lang,
+        "foreign": foreign_sources(results, scope.target_regions),
+    }
     trace.update(layout_decision=decision.layout, layout_decided_by=decision.decided_by,
                  max_output_tokens=V2_MAX_OUTPUT_TOKENS)
     messages = None
@@ -141,14 +144,14 @@ async def _prepare_v2(
 
 def _new_parser(trace: dict) -> Optional[MarkerParser]:
     plan = trace.get("_v2")
-    return MarkerParser(plan["decision"], plan["language"]) if plan else None
+    return MarkerParser(plan["decision"], plan["language"], plan.get("foreign", {})) if plan else None
 
 
 def _finish_parser(parser: MarkerParser, trace: dict) -> Tuple[str, bool]:
     """The answer the user keeps, and whether it was collapsed from per-region sections to one."""
     collapsed = collapse_if_identical(parser)
     trace.update(layout=parser.layout or "UNKNOWN", layout_violations=parser.violations or None,
-                 layout_collapsed=bool(collapsed))
+                 layout_collapsed=bool(collapsed), citations_removed=parser.removed_citations or None)
     return (collapsed, True) if collapsed else (parser.text, False)
 
 

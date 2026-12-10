@@ -7,11 +7,13 @@ the layout when the evidence settles it, otherwise the model states its verdict 
 
 from typing import Sequence
 
+from app.services.rag.citations import page_label
 from app.services.rag.layout import MODEL, PER_REGION, SINGLE, UNIFIED, LayoutDecision, REGION_HEADERS
 from app.services.rag.scope import Scope
 
 RULES = (
-    "Role: Support Assistant for Vendor Onboarding and Ariba queries. Guidance strictly from sources.\n\n"
+    "Role: Support Assistant for Vendor Onboarding, Ariba, e-Management Paper (eMP) and GPO form queries. Guidance "
+    "strictly from sources.\n\n"
     "1. Source hierarchy and versioning:\n"
     "   - Target 1 (FAQ): priority match. Target 2 (Flowchart): use if absent from Target 1. Target 3 (PDF Guides/Memos): "
     "use only for granular field details absent from 1 and 2.\n"
@@ -32,13 +34,20 @@ RULES = (
     "accordingly.' Auction ceiling price -> 'the ceiling price confirmation shall be implemented through the SAP Ariba "
     "Platform.'\n\n"
     "5. Out-of-scope queries:\n"
-    "   - If unrelated to onboarding, Ariba, procurement, or business partner maintenance, respond verbatim:\n"
+    "   - e-Management Paper (eMP: logging in, drafting, submitting, recalling, verifying and approving management "
+    "papers) and GPO forms are in scope.\n"
+    "   - If unrelated to onboarding, Ariba, procurement, business partner maintenance, eMP or GPO forms, respond "
+    "verbatim:\n"
     "     'I apologize, but my assistance is limited to vendor onboarding and Ariba-related queries. Please let me know if "
     "you have a question regarding a supplier's registration guide, profile maintenance or policy.'\n\n"
 )
 
 _NO_HEADINGS = (
     "Do not write region names as headings or labels, and do not write any line starting with '@@'."
+)
+
+_OWN_CITATIONS = (
+    "In a region's section, cite only the source numbers listed for that region under 'Sources by region'."
 )
 
 _SAME_DEFINITION = (
@@ -74,7 +83,7 @@ def layout_rules(decision: LayoutDecision) -> str:
             "6. Layout: write one section per region, in this order, each introduced by its marker line alone on a line "
             f"(do not write any other heading):\n{sections}\n"
             "   Each section is a complete answer from that region's sources only; never borrow from another region. "
-            f"Do not write @@LAYOUT.{missing}"
+            f"{_OWN_CITATIONS} Do not write @@LAYOUT.{missing}"
         )
     assert decision.layout == MODEL
     return (
@@ -87,7 +96,7 @@ def layout_rules(decision: LayoutDecision) -> str:
         "   - PER_REGION: write one section per region, in this order, each introduced by its marker line alone on a line:\n"
         f"{sections}\n"
         "     Each section is a complete answer from that region's sources only; never borrow from another region. "
-        "Do not write any other heading."
+        f"{_OWN_CITATIONS} Do not write any other heading."
     )
 
 
@@ -102,12 +111,9 @@ def build_evidence(results: Sequence[dict], decision: LayoutDecision) -> str:
     """Numbered source blocks, each labelled with the regions it applies to, plus a per-region index."""
     blocks = []
     for i, r in enumerate(results, 1):
-        start = r.get("page_number_start", r.get("page_number"))
-        end = r.get("page_number_end", r.get("page_number"))
-        pages = f"pages {start}-{end}" if start != end else f"page {start}"
         applies = ", ".join(r.get("applies_to") or [r.get("region", "")])
         content = r.get("parent_content") or r.get("page_content") or ""
-        blocks.append(f"[{i}] (source: {r['title']}, {pages}; applies to: {applies})\n{content}")
+        blocks.append(f"[{i}] (source: {r['title']}, {page_label(r)}; applies to: {applies})\n{content}")
     index = []
     for region in decision.targets:
         numbers = [str(i) for i, r in enumerate(results, 1) if region in (r.get("applies_to") or [])]

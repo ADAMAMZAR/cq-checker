@@ -11,6 +11,7 @@ import {
   IconArrowLeft,
 } from "@tabler/icons-react";
 
+import { getAuthHeaders } from "@/lib/api";
 import MarkdownViewer from "./citation-viewers/MarkdownViewer";
 import ImageViewer from "./citation-viewers/ImageViewer";
 
@@ -164,6 +165,13 @@ export default memo(function CitationSidePanel({
   const viewerType = useMemo(
     () => detectFileType(fileUrl, contentType),
     [fileUrl, contentType]
+  );
+
+  // The file route requires the app's headers, which pdf.js does not send by itself.
+  // Memoised because react-pdf reloads the file whenever this object changes.
+  const pdfSource = useMemo(
+    () => ({ url: fileUrl, httpHeaders: Object.fromEntries(new Headers(getAuthHeaders()).entries()) }),
+    [fileUrl]
   );
 
   const containerRef = useRef<HTMLDivElement>(null);
@@ -383,7 +391,7 @@ export default memo(function CitationSidePanel({
             </div>
           ) : (
             <Document
-              file={fileUrl}
+              file={pdfSource}
               onLoadSuccess={handleLoadSuccess}
               onLoadError={handleLoadError}
               className="flex flex-col items-center gap-4"

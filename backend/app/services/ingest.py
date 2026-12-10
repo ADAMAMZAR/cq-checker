@@ -14,7 +14,7 @@ from app.config import settings
 from app.db.session import get_session_factory
 from app.models.tables import DocumentPage
 from app.repositories.documents import DocumentRepository, PageRepository
-from app.services import chunker, embeddings, page_enrichment, parser, storage
+from app.services import chunker, embeddings, page_enrichment, parser, source_pages, storage
 from app.services.pricing import cost_usd
 
 logger = logging.getLogger(__name__)
@@ -64,6 +64,7 @@ async def _ingest_blocking(
     content_type: str,
     overwrite: bool = True,
     regions: Optional[Sequence[str]] = None,
+    view_pdf: Optional[bytes] = None,
 ) -> IngestResult:
     file_hash = _compute_hash(file_bytes)
 
@@ -110,6 +111,17 @@ async def _ingest_blocking(
             if not page_chunks:
                 return IngestResult(None, title, "failed", message="Page chunking produced no content.")
 
+        # A PDF to view beside the markdown: find each chunk's page before any model call.
+        pdf_pages = [None] * len(page_chunks)
+        if view_pdf is not None:
+            if not is_markdown:
+                return IngestResult(None, title, "failed", message="A viewing PDF only applies to a markdown upload.")
+            try:
+                texts = await asyncio.to_thread(source_pages.pdf_page_texts, view_pdf)
+                pdf_pages = source_pages.locate_source_pages([p["content"] for p in page_chunks], texts)
+            except Exception as e:
+                return IngestResult(None, title, "failed", message=str(e))
+
         # Embed full page texts (blocking HTTP → thread)
         page_texts = [p["content"] for p in page_chunks]
         try:
@@ -134,7 +146,10 @@ async def _ingest_blocking(
         parse_cost = float(parse_cost) + sum(f.cost_usd for f in enriched.values())
 
         # Upload only once the pages are ready, so a failed ingest leaves no stored file behind.
-        file_url, object_id = await storage.store_and_record(file_bytes, "manuals", filename, content_type)
+        stored = (file_bytes, filename, content_type)
+        if view_pdf is not None:
+            stored = (view_pdf, f"{filename.rsplit('.', 1)[0]}.pdf", "application/pdf")
+        file_url, object_id = await storage.store_and_record(stored[0], "manuals", stored[1], stored[2])
         if not file_url:
             return IngestResult(None, title, "failed", message="Upload failed.")
 
@@ -173,9 +188,10 @@ async def _ingest_blocking(
         await page_repo.replace_pages(doc.id, [
             {
                 "page_number": p_chunk["page_number"], "content": p_chunk["content"], "embedding": p_emb,
+                "source_page": source_page,
                 **_enrichment_columns(enriched[p_chunk["page_number"]]),
             }
-            for p_chunk, p_emb in zip(page_chunks, page_embeddings)
+            for p_chunk, p_emb, source_page in zip(page_chunks, page_embeddings, pdf_pages)
         ])
 
         counts = await page_repo.count_by_document(doc.id)
@@ -202,8 +218,11 @@ async def ingest_document(
     content_type: str,
     overwrite: bool = True,
     regions: Optional[Sequence[str]] = None,
+    view_pdf: Optional[bytes] = None,
 ) -> IngestResult:
-    return await _ingest_blocking(file_bytes, title, filename, content_type, overwrite=overwrite, regions=regions)
+    return await _ingest_blocking(
+        file_bytes, title, filename, content_type, overwrite=overwrite, regions=regions, view_pdf=view_pdf,
+    )
 
 
 async def bulk_ingest_documents(

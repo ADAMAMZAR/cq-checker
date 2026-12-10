@@ -14,6 +14,7 @@ LOGGED_KEYS = (
     "retrieval", "scope_reason", "breadth", "rerank_fallback", "rerank_error", "candidates",
     "pages_by_region", "empty_regions", "expanded_pages", "collapsed_pages", "budget_dropped_pages",
     "layout_decision", "layout_decided_by", "layout", "layout_violations", "layout_collapsed", "max_output_tokens", "cost_breakdown",
+    "citations_removed",
 )
 
 

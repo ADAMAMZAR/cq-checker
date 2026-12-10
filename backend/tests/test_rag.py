@@ -70,11 +70,11 @@ async def test_cache_miss_calls_gemini_and_writes(mock_factory):
                  patch("app.config.settings.gemini_api_key", "g-test"):
                 m_find.return_value = None
                 m_search.return_value = results
-                m_gemini.return_value = ("Answer from Gemini", 500, 100)
+                m_gemini.return_value = ("Answer from Gemini [1]", 500, 100)
 
                 result = await rag.answer_query("safety policy?")
 
-    assert result["answer"] == "Answer from Gemini"
+    assert result["answer"] == "Answer from Gemini [1]"
     assert result["cache_hit"] is False
     assert result["sources"][0]["title"] == "Safety Manual"
     assert result["sources"][0]["page_number"] == 3
@@ -181,7 +181,7 @@ async def test_stream_emits_deltas_and_sources(mock_factory):
 
     stream_chunks = iter([
         ("Hello", None),
-        (" world", None),
+        (" world [1]", None),
         ("", {"prompt_tokens": 10, "completion_tokens": 5}),
     ])
 
@@ -198,7 +198,7 @@ async def test_stream_emits_deltas_and_sources(mock_factory):
                 events = [e async for e in rag.answer_query_stream("safety policy?")]
 
     deltas = "".join(e["delta"] for e in events if "delta" in e)
-    assert deltas == "Hello world"
+    assert deltas == "Hello world [1]"
     final = events[-1]
     assert final["done"] is True
     assert final["cache_hit"] is False

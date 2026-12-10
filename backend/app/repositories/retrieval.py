@@ -46,6 +46,7 @@ async def hybrid_search(
             dp.id AS page_id,
             dp.content AS page_content,
             dp.page_number AS page_number,
+            dp.source_page AS source_page,
             d.id AS document_id,
             d.title AS title,
             d.region AS region,
@@ -56,7 +57,7 @@ async def hybrid_search(
         FROM document_pages dp
         JOIN documents d ON d.id = dp.document_id
         LEFT JOIN object_storage os ON os.id = d.object_id
-        WHERE dp.embedding IS NOT NULL
+        WHERE dp.embedding IS NOT NULL AND d.status = 'active'
         {region_clause}
         ORDER BY combined_score DESC
         LIMIT :k
@@ -68,6 +69,7 @@ async def hybrid_search(
             "page_id": r.page_id,
             "page_content": r.page_content or "",
             "page_number": r.page_number,
+            "source_page": r.source_page,
             "document_id": r.document_id,
             "title": r.title,
             "region": getattr(r, "region", "GENERAL") or "GENERAL",
@@ -144,6 +146,7 @@ async def hybrid_search(
             "page_content": s["page_content"],
             "parent_content": stitched_content,
             "page_number": s["page_number"],
+            "source_page": s["source_page"],
             "seed_pages": seed_pages,
             "context_pages": sorted(p for p, txt in avail_pages.items() if txt.strip()),
             "page_number_start": p_start,

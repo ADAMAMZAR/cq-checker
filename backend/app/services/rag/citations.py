@@ -15,15 +15,25 @@ def _sanitize_text(text: str) -> str:
     )
 
 
+def shown_page(r: dict) -> int:
+    """The page a reader sees: the page of the linked file, else the chunk's own number."""
+    return r.get("source_page") or r["page_number"]
+
+
+def page_label(r: dict) -> str:
+    if r.get("source_page"):
+        return f"page {r['source_page']}"
+    start = r.get("page_number_start", r.get("page_number"))
+    end = r.get("page_number_end", r.get("page_number"))
+    return f"pages {start}-{end}" if start != end else f"page {start}"
+
+
 def _build_context(results: List[dict]) -> str:
     blocks = []
     for i, r in enumerate(results, 1):
         content = r.get("parent_content") or r.get("page_content") or ""
-        p_start = r.get("page_number_start", r.get("page_number"))
-        p_end = r.get("page_number_end", r.get("page_number"))
-        p_label = f"pages {p_start}-{p_end}" if p_start != p_end else f"page {p_start}"
         blocks.append(
-            f"[{i}] (source: {r['title']}, {p_label})\n{content}"
+            f"[{i}] (source: {r['title']}, {page_label(r)})\n{content}"
         )
     return "\n\n".join(blocks)
 
@@ -38,7 +48,7 @@ def _sources(results: List[dict]) -> List[dict]:
         seen.add(key)
         out.append({
             "title": r["title"],
-            "page_number": r["page_number"],
+            "page_number": shown_page(r),
             "snippet": (r["parent_content"] or "")[:300],
             "file_url": r.get("file_url"),
         })
@@ -69,18 +79,9 @@ def _reindex_citations(answer: str, results: List[dict]) -> Tuple[str, List[dict
                 if r_found and num not in raw_nums:
                     raw_nums.append(num)
 
+    # An answer that cites nothing (a refusal, "no documentation found", the bare portal link) has no sources.
     if not raw_nums:
-        ordered_sources = []
-        for r in results[:3]:
-            ordered_sources.append({
-                "title": r["title"],
-                "page_number": r["page_number"],
-                "snippet": (r["parent_content"] or "")[:300],
-                "file_url": r.get("file_url"),
-                "document_id": str(r["document_id"]) if r.get("document_id") else None,
-                "content_type": r.get("content_type", ""),
-            })
-        return answer, ordered_sources
+        return answer, []
 
     ordered_sources = []
     seen_keys = {}
@@ -96,7 +97,7 @@ def _reindex_citations(answer: str, results: List[dict]) -> Tuple[str, List[dict
             seen_keys[key] = new_idx
             ordered_sources.append({
                 "title": r["title"],
-                "page_number": r["page_number"],
+                "page_number": shown_page(r),
                 "snippet": (r["parent_content"] or "")[:300],
                 "file_url": r.get("file_url"),
                 "document_id": str(r["document_id"]) if r.get("document_id") else None,

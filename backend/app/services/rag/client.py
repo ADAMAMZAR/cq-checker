@@ -13,6 +13,7 @@ from google.genai import types
 
 from app.config import settings
 from app.services.pricing import billed_output_tokens, cost_usd
+from app.services.rag.citations import shown_page
 
 logger = logging.getLogger(__name__)
 
@@ -107,5 +108,5 @@ def _fallback_answer(results: List[dict]) -> str:
     lines = ["Here are the most relevant passages from the manuals:"]
     for i, r in enumerate(results[:3], 1):
         snippet = (r["parent_content"] or "")[:400]
-        lines.append(f"[{i}] {r['title']} (page {r['page_number']}): {snippet}")
+        lines.append(f"[{i}] {r['title']} (page {shown_page(r)}): {snippet}")
     return "\n".join(lines)
