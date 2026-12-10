@@ -15,6 +15,7 @@ from app.db.session import get_session_factory
 from app.models.tables import DocumentPage
 from app.repositories.documents import DocumentRepository, PageRepository
 from app.services import chunker, embeddings, page_enrichment, parser, storage
+from app.services.pricing import cost_usd
 
 logger = logging.getLogger(__name__)
 
@@ -95,9 +96,12 @@ async def _ingest_blocking(
                 return IngestResult(None, title, "failed", message="Markdown parsing produced no content.")
         else:
             # Parse PDF (blocking HTTP/CPU → thread)
-            pages, in_t, out_t, parse_cost = await asyncio.to_thread(
-                parser.parse_pdf_to_markdown, file_bytes,
-            )
+            try:
+                pages, in_t, out_t, parse_cost = await asyncio.to_thread(
+                    parser.parse_pdf_to_markdown, file_bytes,
+                )
+            except parser.OCRError as e:
+                return IngestResult(None, title, "failed", message=str(e))
             if not pages:
                 return IngestResult(None, title, "failed", message="No parseable text found.")
 
@@ -108,7 +112,10 @@ async def _ingest_blocking(
 
         # Embed full page texts (blocking HTTP → thread)
         page_texts = [p["content"] for p in page_chunks]
-        page_embeddings = await asyncio.to_thread(embeddings.embed_texts, page_texts)
+        try:
+            page_embeddings = await asyncio.to_thread(embeddings.embed_texts, page_texts)
+        except embeddings.EmbeddingError as e:
+            return IngestResult(None, title, "failed", message=str(e))
         if len(page_embeddings) != len(page_texts):
             return IngestResult(None, title, "failed", message="Embedding count mismatch.")
 
@@ -124,6 +131,7 @@ async def _ingest_blocking(
         except Exception as e:
             logger.error(f"Page enrichment failed for '{title}': {e}")
             return IngestResult(None, title, "failed", message=f"Page enrichment failed: {e}")
+        parse_cost = float(parse_cost) + sum(f.cost_usd for f in enriched.values())
 
         # Upload only once the pages are ready, so a failed ingest leaves no stored file behind.
         file_url, object_id = await storage.store_and_record(file_bytes, "manuals", filename, content_type)
@@ -258,20 +266,25 @@ async def test_ingest_document(
         total_in = 0
         total_out = 0
         for p_num, png_bytes, raw_txt in tasks:
-            _, text, in_tok, out_tok = parser._parse_single_page_vision(
-                client, settings.gemini_chat_model, prompt, png_bytes, p_num, raw_txt, types
-            )
+            error = None
+            try:
+                _, text, in_tok, out_tok = parser._parse_single_page_vision(
+                    client, settings.gemini_chat_model, prompt, png_bytes, p_num, raw_txt, types
+                )
+            except parser.OCRError as e:
+                text, in_tok, out_tok, error = "", 0, 0, str(e)
             total_in += in_tok
             total_out += out_tok
-            cost = (in_tok * parser.GEMINI_INPUT_RATE) + (out_tok * parser.GEMINI_OUTPUT_RATE)
+            cost = cost_usd(settings.gemini_chat_model, in_tok, out_tok)
             results.append({
                 "page_number": p_num,
                 "markdown": text,
+                "error": error,
                 "in_tokens": in_tok,
                 "out_tokens": out_tok,
                 "cost_usd": round(cost, 6),
             })
-        total_cost = (total_in * parser.GEMINI_INPUT_RATE) + (total_out * parser.GEMINI_OUTPUT_RATE)
+        total_cost = cost_usd(settings.gemini_chat_model, total_in, total_out)
         return results, total_in, total_out, round(total_cost, 6)
 
     parsed_results, total_in, total_out, total_cost = await asyncio.to_thread(_parse_pages)
@@ -335,6 +348,9 @@ async def commit_ingest_pages(
             doc = next((d for d in all_docs if d.title == title or d.title == filename), None)
 
         incoming = {int(p["page_number"]): p["markdown"] for p in pages}
+        empty = sorted(n for n, markdown in incoming.items() if not (markdown or "").strip())
+        if empty:
+            raise RuntimeError(f"Page(s) {', '.join(map(str, empty))} have no text; nothing was committed.")
         stored = {pg.page_number: pg for pg in await page_repo.list_pages(doc.id)} if doc else {}
         contents = {n: pg.content for n, pg in stored.items()}
         contents.update(incoming)
@@ -347,7 +363,9 @@ async def commit_ingest_pages(
             enriched = await asyncio.to_thread(
                 page_enrichment.enrich_pages, doc.title if doc else (title or filename), group_name, changed, sections,
             )
-            v1_vectors = {n: await asyncio.to_thread(embeddings.embed_text, incoming[n]) for n in sorted(incoming)}
+            page_numbers = sorted(incoming)
+            vectors = await asyncio.to_thread(embeddings.embed_texts, [incoming[n] for n in page_numbers])
+            v1_vectors = dict(zip(page_numbers, vectors))
         except Exception as e:
             raise RuntimeError(f"Page enrichment failed, nothing was committed: {e}")
 
@@ -368,6 +386,8 @@ async def commit_ingest_pages(
         elif not doc.regions:
             doc.regions = page_enrichment.suggest_regions(doc.title)
             doc.region = page_enrichment.legacy_region(doc.regions)
+
+        doc.cost_usd = round(float(doc.cost_usd or 0) + sum(f.cost_usd for f in enriched.values()), 6)
 
         # One commit: new and changed pages, and the refreshed sections of the untouched ones.
         for n, page in stored.items():

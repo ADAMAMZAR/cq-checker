@@ -117,16 +117,20 @@ export default function IngestTestPlayground() {
     setCommitAllLoading(true);
     setError(null);
     try {
-      const payload = testData.results.map((r) => ({
-        page_number: r.page_number,
-        markdown: r.markdown,
-      }));
+      // Pages that failed OCR (or were emptied by hand) are left out; their stored version is kept.
+      const payload = testData.results
+        .filter((r) => r.markdown.trim())
+        .map((r) => ({ page_number: r.page_number, markdown: r.markdown }));
+      if (!payload.length) throw new Error("No page has text to commit.");
+      const sent = new Set(payload.map((p) => p.page_number));
       await commitIngestPages(testData.filename, testData.title, payload, regions);
       setTestData((prev) => {
         if (!prev) return null;
         return {
           ...prev,
-          results: prev.results.map((r) => ({ ...r, committed: true, exists_in_db: true })),
+          results: prev.results.map((r) =>
+            sent.has(r.page_number) ? { ...r, committed: true, exists_in_db: true } : r
+          ),
         };
       });
     } catch (err) {
@@ -371,8 +375,8 @@ export default function IngestTestPlayground() {
                     {/* OVERWRITE / COMMIT BUTTON WITH ARROW */}
                     <button
                       onClick={() => handleCommitSinglePage(res)}
-                      disabled={isCommitting || isCommitted}
-                      className={`px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-xs ${
+                      disabled={isCommitting || isCommitted || !res.markdown.trim()}
+                      className={`px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-xs disabled:cursor-not-allowed disabled:opacity-60 ${
                         isCommitted
                           ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 cursor-default"
                           : "bg-[var(--accent-primary-soft)] text-[var(--accent-primary-text)] border border-[var(--accent-primary-border)] hover:bg-[var(--accent-primary)] hover:text-white"
@@ -394,6 +398,12 @@ export default function IngestTestPlayground() {
                     </button>
                   </div>
                 </div>
+
+                {res.error && !res.markdown.trim() && (
+                  <p className="px-5 py-3 text-xs text-red-400 bg-red-500/10 border-b border-red-500/20">
+                    {res.error} Test the document again, or type the page text under Edit Raw Markdown.
+                  </p>
+                )}
 
                 {/* Card Body */}
                 <div className="p-5 overflow-auto max-h-[550px] bg-[var(--bg-card)]">

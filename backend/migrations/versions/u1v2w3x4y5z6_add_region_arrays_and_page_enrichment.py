@@ -63,7 +63,7 @@ def upgrade() -> None:
     op.add_column("document_pages", sa.Column("keywords_en", ARRAY(sa.Text()), nullable=True))
     op.add_column("document_pages", sa.Column("search_text", sa.Text(), nullable=True))
     op.add_column("document_pages", sa.Column(
-        "search_tsv", TSVECTOR, sa.Computed("to_tsvector('simple', coalesce(search_text, ''))"), nullable=False))
+        "search_tsv", TSVECTOR, sa.Computed("to_tsvector('simple', coalesce(search_text, ''))", persisted=True), nullable=False))
     op.add_column("document_pages", sa.Column("token_count", sa.Integer(), nullable=True))
     op.add_column("document_pages", sa.Column("enriched_at", sa.DateTime(timezone=True), nullable=True))
     op.add_column("document_pages", sa.Column("embedding_v2", Vector(1536), nullable=True))

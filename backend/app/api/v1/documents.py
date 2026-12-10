@@ -1,3 +1,4 @@
+import asyncio
 import re
 import time
 from typing import List, Optional
@@ -385,7 +386,10 @@ async def test_retrieval(payload: RetrievalTestRequest):
         return await _test_retrieval_v2(query_text, payload.region_filter)
 
     start_time = time.monotonic()
-    query_embedding = embeddings.embed_text(query_text)
+    try:
+        query_embedding = await asyncio.to_thread(embeddings.embed_text, query_text)
+    except embeddings.EmbeddingError as e:
+        raise HTTPException(status_code=502, detail=str(e))
     embedding_str = "[" + ",".join(str(v) for v in query_embedding) + "]"
 
     factory = get_session_factory()

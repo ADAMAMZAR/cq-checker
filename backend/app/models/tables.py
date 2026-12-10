@@ -204,6 +204,11 @@ class QueryCache(Base):
     query_text = Column(Text, nullable=False)
     query_embedding = Column(Vector(1536), nullable=True)
     cached_response = Column(Text, nullable=False)
+    # Added by migration x4y5z6a7b8c9; deferred so other reads work on a database without them.
+    scope_key = deferred(Column(Text, nullable=True))
+    query_norm = deferred(Column(Text, nullable=True))
+    sources = deferred(Column(JSONB, nullable=True))
+    layout = deferred(Column(String(20), nullable=True))
     hit_count = Column(Integer, nullable=False, default=0)
     last_hit_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())

@@ -1,4 +1,4 @@
-"""Tests for Gemini Embedding 2 (REST) with pseudo-embedding fallback."""
+"""Tests for Gemini Embedding 2 (REST)."""
 
 import sys
 import os
@@ -7,7 +7,16 @@ sys.modules['google._upb._message'] = None
 os.environ["PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION"] = "python"
 
 from unittest.mock import MagicMock, patch
+
+import pytest
+
 from app.services import embeddings
+
+
+def _response(count, status=200):
+    resp = MagicMock(status_code=status)
+    resp.json.return_value = {"embeddings": [{"values": [0.1] * 1536} for _ in range(count)]}
+    return resp
 
 
 def test_pseudo_embedding_dim_and_deterministic():
@@ -27,21 +36,41 @@ def test_embed_texts_fallback_without_key():
     assert len(vecs[0]) == 1536
 
 
-def test_embed_texts_calls_gemini_rest():
-    mock_resp = MagicMock()
-    mock_resp.raise_for_status.return_value = None
-    mock_resp.json.return_value = {
-        "embeddings": [
-            {"values": [0.1] * 1536},
-            {"values": [0.2] * 1536},
-        ]
-    }
-    with patch("app.config.settings.gemini_api_key", "g-test"):
-        with patch("requests.post", return_value=mock_resp) as mock_post:
-            vecs = embeddings.embed_texts(["a", "b"])
+def test_embed_texts_calls_gemini_rest_with_the_key_in_a_header():
+    with patch("app.config.settings.gemini_api_key", "g-test"), \
+            patch.object(embeddings._session, "post", return_value=_response(2)) as post:
+        vecs = embeddings.embed_texts(["a", "b"])
     assert len(vecs) == 2
     assert len(vecs[0]) == 1536
-    mock_post.assert_called_once()
+    post.assert_called_once()
+    assert "g-test" not in post.call_args.args[0]
+    assert post.call_args.kwargs["headers"] == {"x-goog-api-key": "g-test"}
+
+
+def test_a_failed_call_raises_instead_of_returning_stand_in_vectors():
+    with patch("app.config.settings.gemini_api_key", "g-test"), patch.object(embeddings.time, "sleep"), \
+            patch.object(embeddings._session, "post", return_value=_response(0, status=429)):
+        with pytest.raises(embeddings.EmbeddingError, match="HTTP 429"):
+            embeddings.embed_texts(["a"])
+        with pytest.raises(embeddings.EmbeddingError):
+            embeddings.embed_text("a")
+
+
+def test_a_dropped_connection_is_retried():
+    outcomes = [embeddings.requests.ConnectionError("closed"), _response(1)]
+    with patch("app.config.settings.gemini_api_key", "g-test"), patch.object(embeddings.time, "sleep"), \
+            patch.object(embeddings._session, "post", side_effect=outcomes) as post:
+        assert len(embeddings.embed_text("a")) == 1536
+    assert post.call_count == 2
+
+
+def test_a_repeated_question_is_embedded_once():
+    with patch("app.config.settings.gemini_api_key", "g-test"), \
+            patch.object(embeddings._session, "post", return_value=_response(1)) as post:
+        first = embeddings.embed_text("how do I register")
+        first.append(1.0)  # a caller changing its copy must not change the cached one
+        assert len(embeddings.embed_text("how do I register")) == 1536
+    post.assert_called_once()
 
 
 def test_embed_texts_empty():

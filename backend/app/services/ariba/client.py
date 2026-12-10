@@ -33,7 +33,7 @@ def get_in_qualification_suppliers(token: Optional[str] = None) -> list:
     }
 
     logger.info(f"[Step 1] Calling SAP Ariba Endpoint: {url}")
-    logger.info(f"[Step 1] Request Headers: Authorization=Bearer {'<token_hidden>' if token else 'None'}, apiKey={settings.ariba_api_key[:6]}..., Content-Type=application/json")
+    logger.info(f"[Step 1] Request Headers: Authorization=Bearer {'<token_hidden>' if token else 'None'}, apiKey=<hidden>, Content-Type=application/json")
     logger.info(f"[Step 1] Request Body: {json.dumps(body)}")
 
     response = _request_ariba("POST", url, headers=headers, json_body=body, auth=auth)

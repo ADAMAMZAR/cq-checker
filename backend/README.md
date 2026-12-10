@@ -8,7 +8,7 @@ FastAPI backend for certificate auditing, document RAG, and AI-powered verificat
 | :--- | :--- | :--- |
 | Database | Neon PostgreSQL + pgvector | (unchanged) |
 | Storage | Local `uploads/` dir | GCS bucket |
-| Hosting | Local dev server | Cloud Run (min-instances=0) |
+| Hosting | Local dev server | Cloud Run (min-instances=1) |
 | Secrets | `.env` file | GCP Secret Manager |
 
 ## Local Development
@@ -43,15 +43,17 @@ The API will be available at `http://localhost:8000`.
 | :--- | :--- | :--- |
 | `NEON_DATABASE_URL` | Neon PostgreSQL connection string (asyncpg) | `postgresql+asyncpg://postgres:postgres@localhost:5432/cq_checker` |
 | `GEMINI_API_KEY` | Google Gemini API key | — |
-| `MINIMAX_API_KEY` | MiniMax M3 parser API key | — |
 | `GEMINI_CHAT_MODEL` | Gemini model for the RAG chatbot | `gemini-3.5-flash-lite` |
-| `MINIMAX_BASE_URL` | MiniMax M3 API base URL | `https://api.minimax.chat` |
-| `MINIMAX_MODEL` | MiniMax model name | `MiniMax-M3` |
 | `GEMINI_EMBEDDING_MODEL` | Gemini embedding model | `gemini-embedding-2` |
 | `GEMINI_EMBEDDING_DIM` | Embedding output dimension | `1536` |
 | `SUPABASE_URL` | ⚠️ Deprecated — read-only historical files | — |
 | `SUPABASE_KEY` | ⚠️ Deprecated — read-only historical files | — |
 | `UPLOAD_DIR` | Local file upload directory (dev) | `uploads` |
+| `RAG_RETRIEVAL` | `v2` (region-aware) or `v1` (previous pipeline, for rollback) | `v2` |
+| `QUERY_CACHE_TTL_DAYS` | Age at which a cached answer expires | `30` |
+| `QUERY_CACHE_SEMANTIC_THRESHOLD` | Similarity needed to reuse an answer for other wording; `0` = exact only | `0.95` |
+| `RAG_DEBUG_TRACING` | Send retrieved text and prompt context to the browser | `false` |
+| `GEMINI_PRICES` | JSON price table used for cost logging | see `app/config.py` |
 
 ## API Endpoints
 
@@ -189,11 +191,11 @@ backend/
 │       ├── pdf.py         # PDF -> image rendering (PyMuPDF)
 │       ├── rules.py       # Deterministic certificate rules + status mapping
 │       ├── extractor.py   # Gemini 3.5 Flash Lite extractor
-│       ├── parser.py      # PDF -> Markdown (MiniMax M3 + PyMuPDF fallback)
-│       ├── chunker.py     # Parent-child chunking
+│       ├── parser.py      # PDF -> Markdown (Gemini Vision; PyMuPDF only without a key)
+│       ├── chunker.py     # One chunk per page
 │       ├── embeddings.py  # Gemini Embedding 2 (REST, 1536-dim)
 │       ├── ingest.py      # Document ingestion orchestrator
-│       └── rag.py         # RAG chatbot (cache + hybrid retrieval + Gemini)
+│       └── rag/           # RAG chatbot (cache, retrieval, rerank, layout, generation)
 ├── migrations/            # Alembic database migrations
 │   ├── env.py
 │   └── versions/
@@ -219,4 +221,30 @@ alembic upgrade head
 alembic downgrade -1
 ```
 
-Migrations use `NEON_DATABASE_URL` from your `.env` file. For local dev, the default is `postgresql+asyncpg://postgres:postgres@localhost:5432/cq_checker`.
+Migrations use `NEON_DATABASE_URL` from your `.env` file, unless the variable is set in the shell, which wins
+(unlike the app itself). For local dev, the default is `postgresql+asyncpg://postgres:postgres@localhost:5432/cq_checker`.
+
+The app no longer creates or changes tables when it starts, so run `alembic upgrade head` against the
+production database **before** deploying code that needs a new revision. `alembic upgrade head --sql` prints
+the statements without running them.
+
+## Latency settings (production)
+
+Cold starts add seconds to the first question:
+
+- Cloud Run: `gcloud run services update cq-checker-backend --region asia-southeast1 --min-instances 1`
+  (billed while idle).
+- Neon console: lengthen or disable auto-suspend on the production branch.
+
+Check that the answer still streams through Firebase Hosting. Run this once with `BASE` set to the Firebase
+domain and once with the Cloud Run URL, using a different question each time (a cached answer arrives in one
+piece):
+
+```bash
+curl -s -N -X POST "$BASE/api/chat" -H "Content-Type: application/json"   -H "X-Internal-Secret: $INTERNAL_API_SECRET"   -d '{"query": "How do I register as a supplier?", "stream": true}' |
+  while IFS= read -r line; do [ -n "$line" ] && echo "$(date +%T.%3N) ${line:0:60}"; done
+```
+
+The `data:` lines should be spread over a second or more. If they all carry the same time through Firebase but
+not directly, Hosting is buffering: set `NEXT_PUBLIC_API_URL` to the Cloud Run URL (and allow the web origin
+in CORS).

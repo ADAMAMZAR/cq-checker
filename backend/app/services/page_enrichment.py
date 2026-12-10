@@ -19,6 +19,7 @@ from typing import Dict, List, Optional, Sequence
 
 from app.config import settings
 from app.services import embeddings
+from app.services.pricing import billed_output_tokens, cost_usd, estimate_embedding_cost
 from app.services.rag.scope import CHINESE_PATTERN, REGION_ORDER, VIETNAMESE_PATTERN, explicit_regions
 from app.services.sections import build_section_map
 
@@ -54,6 +55,7 @@ class PageFields:
     search_text: Optional[str] = None
     embedding_v2: Optional[List[float]] = None
     enriched_at: Optional[datetime] = None
+    cost_usd: float = 0.0  # this page's share of the summary call, plus its embedding; not a column
 
 
 # ── document-level fields ───────────────────────────────────────────────────
@@ -114,7 +116,7 @@ def section_fields(contents: Sequence[str]) -> List[PageFields]:
             for i, s in enumerate(build_section_map(contents), 1)]
 
 
-def _summarise_batch(client, types, batch: Sequence[tuple]) -> Dict[int, dict]:
+def _summarise_batch(client, types, batch: Sequence[tuple], costs: Dict[int, float]) -> Dict[int, dict]:
     pages = "\n\n".join(f"=== PAGE {n} ===\n{content[:MAX_PAGE_CHARS]}" for n, content in batch)
     wanted = {n for n, _ in batch}
     error = "unknown error"
@@ -124,6 +126,11 @@ def _summarise_batch(client, types, batch: Sequence[tuple]) -> Dict[int, dict]:
                 model=settings.gemini_chat_model, contents=PROMPT.format(pages=pages),
                 config=types.GenerateContentConfig(response_mime_type="application/json", response_schema=SCHEMA, temperature=0),
             )
+            usage = response.usage_metadata
+            asked = getattr(usage, "prompt_token_count", None)
+            spent = cost_usd(settings.gemini_chat_model, asked if isinstance(asked, int) else 0, billed_output_tokens(usage))
+            for n in wanted:  # a rejected attempt was still billed, so costs add up across attempts
+                costs[n] = costs.get(n, 0.0) + spent / len(wanted)
             data = {d["page"]: d for d in json.loads(response.text)}
             if set(data) != wanted:
                 raise ValueError(f"pages returned {sorted(data)}")
@@ -137,7 +144,7 @@ def _summarise_batch(client, types, batch: Sequence[tuple]) -> Dict[int, dict]:
     raise EnrichmentError(f"Could not summarise pages {sorted(wanted)}: {error}")
 
 
-def summarise_pages(pages: Sequence[tuple]) -> Dict[int, tuple]:
+def summarise_pages(pages: Sequence[tuple], costs: Optional[Dict[int, float]] = None) -> Dict[int, tuple]:
     """{page_number: (summary_en, keywords_en)} for (page_number, content) pairs. Raises EnrichmentError."""
     if not pages:
         return {}
@@ -145,9 +152,10 @@ def summarise_pages(pages: Sequence[tuple]) -> Dict[int, tuple]:
     from google.genai import types
 
     client = _get_client()
+    costs = {} if costs is None else costs
     batches = [pages[i:i + BATCH] for i in range(0, len(pages), BATCH)]
     with ThreadPoolExecutor(WORKERS) as pool:
-        results = list(pool.map(lambda b: _summarise_batch(client, types, b), batches))
+        results = list(pool.map(lambda b: _summarise_batch(client, types, b, costs), batches))
     out: Dict[int, tuple] = {}
     for data in results:
         for n, d in data.items():
@@ -163,7 +171,8 @@ def enrich_pages(
 ) -> Dict[int, PageFields]:
     """Summaries, search text and v2 embeddings for `pages` ({page_number, content}), using `sections`
     (keyed by page number) for the section of each. Raises before returning anything if any step fails."""
-    summaries = summarise_pages([(p["page_number"], p["content"]) for p in pages])
+    costs: Dict[int, float] = {}
+    summaries = summarise_pages([(p["page_number"], p["content"]) for p in pages], costs)
     now = datetime.now(timezone.utc)
     fields: Dict[int, PageFields] = {}
     for p in pages:
@@ -177,6 +186,9 @@ def enrich_pages(
         )
     texts = [embedding_text(group_or_title or title, title, fields[p["page_number"]].section_title,
                             fields[p["page_number"]].summary_en, p["content"]) for p in pages]
-    for p, vector in zip(pages, embeddings.embed_documents(texts)):
-        fields[p["page_number"]].embedding_v2 = vector
+    for p, text, vector in zip(pages, texts, embeddings.embed_documents(texts)):
+        n = p["page_number"]
+        fields[n].embedding_v2 = vector
+        # The page is embedded twice, for the old index and for the new one.
+        fields[n].cost_usd = costs.get(n, 0.0) + estimate_embedding_cost([text, p["content"]])
     return fields

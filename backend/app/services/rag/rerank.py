@@ -9,9 +9,11 @@ RRF score). The result carries `fallback=True`, so an evaluation can tell how of
 """
 
 import asyncio
+import hashlib
 import json
 import logging
 import time
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence
 
@@ -19,6 +21,7 @@ from google.genai import types
 
 from app.config import settings
 from app.repositories.retrieval_v2 import Candidate
+from app.services.pricing import billed_output_tokens
 from app.services.rag.client import _get_client
 
 logger = logging.getLogger(__name__)
@@ -27,6 +30,16 @@ PER_REGION_CARDS = 20
 RERANK_TIMEOUT_S = 6.0
 FALLBACK_PER_REGION = 6
 MAX_KEYWORDS = 8
+CACHE_SIZE = 512
+
+# Keyed by the whole prompt (question, earlier question, regions and every card), so a changed
+# corpus changes the key. Fallback results are never kept.
+_cache: "OrderedDict[str, tuple]" = OrderedDict()
+
+
+def clear_cache() -> None:
+    _cache.clear()
+
 
 EARLIER = """Earlier in this conversation the user asked: {earlier}
 Use that only to understand what the question above refers to. If the question has its own topic, ignore the earlier one.
@@ -137,6 +150,11 @@ async def rerank(
         earlier=EARLIER.format(earlier=earlier) if earlier else "",
         cards="\n".join(card_text(i, c, regions) for i, c in enumerate(cards, 1)),
     )
+    key = hashlib.sha256(f"{settings.gemini_chat_model}\n{prompt}".encode("utf-8")).hexdigest()
+    if key in _cache:
+        _cache.move_to_end(key)
+        relevance, breadth = _cache[key]
+        return done(relevance=dict(relevance), breadth=breadth, fallback=False)
     try:
         response = await asyncio.wait_for(_generate(prompt), timeout=timeout_s)
         data = json.loads(response.text)
@@ -146,10 +164,13 @@ async def rerank(
             if 1 <= index <= len(cards) and 1 <= grade <= 3:  # the schema cannot constrain integers; check here
                 relevance[page_ids[index - 1]] = max(relevance.get(page_ids[index - 1], 0), grade)
         usage = response.usage_metadata
+        _cache[key] = (dict(relevance), data["breadth"])
+        while len(_cache) > CACHE_SIZE:
+            _cache.popitem(last=False)
         return done(
             relevance=relevance, breadth=data["breadth"], fallback=False,
             input_tokens=(usage.prompt_token_count or 0) if usage else 0,
-            output_tokens=(usage.candidates_token_count or 0) if usage else 0,
+            output_tokens=billed_output_tokens(usage),
         )
     except Exception as e:  # timeout, API error, malformed JSON: never fail the answer because of the reranker
         logger.warning(f"rerank failed, using fusion order: {type(e).__name__}: {str(e)[:120]}")

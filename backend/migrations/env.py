@@ -21,6 +21,7 @@ from app.models.tables import (  # noqa: F401
     DocumentEvidence,
     ObjectStorage,
 )
+from app.config import settings
 from app.db.session import Base, normalize_database_url
 
 # this is the Alembic Config object
@@ -34,10 +35,13 @@ target_metadata = Base.metadata
 
 
 def get_url():
-    """Get the database URL from env or alembic.ini (libpq params normalized for asyncpg)."""
-    raw = os.getenv(
-        "NEON_DATABASE_URL",
-        config.get_main_option("sqlalchemy.url", "postgresql+asyncpg://postgres:postgres@localhost:5432/cq_checker"),
+    """An explicit NEON_DATABASE_URL, else the database the app uses (backend/.env), else alembic.ini.
+
+    Unlike the app's settings, the environment wins here: someone who exports a test database before
+    running a migration must not have it applied to the one in .env.
+    """
+    raw = os.environ.get("NEON_DATABASE_URL") or settings.neon_database_url or config.get_main_option(
+        "sqlalchemy.url", "postgresql+asyncpg://postgres:postgres@localhost:5432/cq_checker",
     )
     return normalize_database_url(raw)
 

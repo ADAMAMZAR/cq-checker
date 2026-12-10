@@ -66,7 +66,7 @@ def run_stream(monkeypatch, chunks, res, targets=ALL):
     async def fake_finalize(*a, **k):
         return "msg-1"
 
-    def fake_stream(messages, max_tokens=None):
+    async def fake_stream(messages, max_tokens=None):
         for c in chunks:
             yield c, None
         yield "", {"prompt_tokens": 10, "completion_tokens": 5}

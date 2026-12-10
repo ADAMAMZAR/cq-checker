@@ -237,6 +237,8 @@ export interface TestIngestPageResult {
   exists_in_db: boolean;
   db_content_preview?: string | null;
   committed?: boolean;
+  /** Set when OCR failed for this page; `markdown` is then empty and the page cannot be committed. */
+  error?: string | null;
 }
 
 export interface TestIngestDocumentResult {

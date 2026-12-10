@@ -11,6 +11,11 @@ import pytest
 from app.services import rag
 
 
+async def _aiter(items):
+    for item in items:
+        yield item
+
+
 @pytest.fixture
 def mock_factory():
     """A get_session_factory() replacement yielding fresh sessions per call."""
@@ -188,7 +193,7 @@ async def test_stream_emits_deltas_and_sources(mock_factory):
                  patch("app.config.settings.gemini_api_key", "g-test"):
                 m_find.return_value = None
                 m_search.return_value = results
-                m_stream.return_value = stream_chunks
+                m_stream.return_value = _aiter(stream_chunks)
 
                 events = [e async for e in rag.answer_query_stream("safety policy?")]
 
@@ -242,3 +247,10 @@ def test_reindex_citations_deduplication():
     assert len(sources) == 1
     assert sources[0]["title"] == "Safety Manual"
     assert sources[0]["page_number"] == 3
+
+
+def test_a_mismatch_question_is_not_refused_as_out_of_scope():
+    from app.services.rag.interceptor import _check_fast_rule_interceptor
+
+    assert _check_fast_rule_interceptor("The bank name does not match my invoice, what do I do?") is None
+    assert _check_fast_rule_interceptor("Who won the football match?") is not None

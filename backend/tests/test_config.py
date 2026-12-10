@@ -16,7 +16,7 @@ class TestSettingsDefaults:
     def _fresh_settings(self, monkeypatch):
         """Create a Settings instance that reads ONLY from env vars, not .env file."""
         for key in [
-            "NEON_DATABASE_URL", "GEMINI_API_KEY", "MINIMAX_API_KEY",
+            "NEON_DATABASE_URL", "GEMINI_API_KEY",
             "UPLOAD_DIR",
             "SUPABASE_URL", "SUPABASE_KEY",
         ]:
@@ -40,8 +40,8 @@ class TestSettingsDefaults:
     def test_ai_keys_default_empty(self, monkeypatch):
         s = self._fresh_settings(monkeypatch)
         assert s.gemini_api_key == ""
-        assert s.minimax_api_key == ""
         assert s.gemini_chat_model == "gemini-3.5-flash-lite"
+        assert s.rag_retrieval == "v2"
 
     def test_deprecated_fields_present(self, monkeypatch):
         """Deprecated Supabase fields still exist for migration."""
@@ -65,12 +65,10 @@ class TestSettingsFromEnv:
 
     def test_ai_keys_from_env(self, monkeypatch):
         monkeypatch.setenv("GEMINI_API_KEY", "gemini-123")
-        monkeypatch.setenv("MINIMAX_API_KEY", "minimax-456")
         monkeypatch.setenv("GEMINI_CHAT_MODEL", "gemini-3.5-flash-lite")
         from app.config import Settings
         s = Settings(_env_file=None)  # ignore backend/.env, which wins over the environment
         assert s.gemini_api_key == "gemini-123"
-        assert s.minimax_api_key == "minimax-456"
         assert s.gemini_chat_model == "gemini-3.5-flash-lite"
 
     def test_upload_dir_from_env(self, monkeypatch):

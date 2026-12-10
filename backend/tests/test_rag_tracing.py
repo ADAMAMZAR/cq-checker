@@ -17,6 +17,11 @@ RESULT = {
 USAGE = ("", {"prompt_tokens": 10, "completion_tokens": 5})
 
 
+async def _aiter(items):
+    for item in items:
+        yield item
+
+
 @pytest.fixture
 def pipeline():
     """Patch every external dependency of the orchestrator and expose the mocks."""
@@ -25,12 +30,13 @@ def pipeline():
     session_cm.__aexit__ = AsyncMock(return_value=None)
     mocks = MagicMock()
     mocks.find_cached = AsyncMock(return_value=None)
+    mocks.call = AsyncMock()
     mocks.put = AsyncMock()
     mocks.log = AsyncMock()
     mocks.add_message = AsyncMock(return_value=MagicMock(id="m1"))
     mocks.recent = AsyncMock(return_value=[])
     mocks.search = AsyncMock(return_value=[RESULT])
-    mocks.stream.side_effect = lambda messages: iter([("Hello", None), (" [1]", None), USAGE])
+    mocks.stream.side_effect = lambda messages: _aiter([("Hello", None), (" [1]", None), USAGE])
     mocks.call.return_value = ("Answer [1]", 10, 5)
     with patch(f"{ORCH}.get_session_factory", return_value=MagicMock(return_value=session_cm)), \
          patch("app.services.embeddings.embed_text", return_value=[0.1] * 1536), \

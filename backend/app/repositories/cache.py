@@ -1,54 +1,66 @@
-"""Repository for semantic query cache."""
+"""Repository for the answer cache (`query_cache`). Every lookup is limited to one scope key."""
 
 from typing import List, Optional
-from uuid import UUID
 
 from sqlalchemy import select, func, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.tables import QueryCache
 
+_COLUMNS = "id, query_text, cached_response, created_at, hit_count, sources, layout"
+
 
 class CacheRepository:
     def __init__(self, session: AsyncSession):
         self.session = session
 
-    async def put(self, query_text: str, cached_response: str, query_embedding: Optional[List[float]] = None) -> QueryCache:
+    async def corpus_version(self) -> int:
+        """Counter that database triggers raise on every change to documents or pages."""
+        result = await self.session.execute(text("SELECT version FROM corpus_state"))
+        return result.scalar_one()
+
+    async def put(
+        self, query_text: str, cached_response: str, query_embedding: Optional[List[float]] = None, *,
+        scope_key: str, query_norm: str, sources: Optional[List[dict]] = None, layout: Optional[str] = None,
+    ) -> QueryCache:
         await self._evict_expired()
+        await self.session.execute(
+            text("DELETE FROM query_cache WHERE scope_key = :scope AND query_norm = :query"),
+            {"scope": scope_key, "query": query_norm},
+        )
         record = QueryCache(
             query_text=query_text,
             cached_response=cached_response,
             query_embedding=query_embedding,
+            scope_key=scope_key,
+            query_norm=query_norm,
+            sources=sources,
+            layout=layout,
         )
         self.session.add(record)
         await self.session.commit()
-        await self.session.refresh(record)
         return record
 
-    async def find_cached(self, query_embedding: List[float], threshold: float = 0.93, ttl_days: Optional[int] = None) -> Optional[QueryCache]:
-        """Find a cached response with cosine similarity above threshold.
+    async def find_exact(self, scope_key: str, query_norm: str, ttl_days: Optional[int] = None) -> Optional[QueryCache]:
+        """The answer stored for this exact normalised question in this scope."""
+        params = {"scope": scope_key, "query": query_norm}
+        return await self._fetch("scope_key = :scope AND query_norm = :query", "created_at DESC", params, ttl_days)
 
-        Cosine similarity = 1 - (cosine_distance / 2) for unit vectors.
-        For pgvector, 1 - (embedding <=> query_embedding) gives cosine similarity.
+    async def find_cached(
+        self, query_embedding: List[float], scope_key: str, threshold: float = 0.95, ttl_days: Optional[int] = None,
+    ) -> Optional[QueryCache]:
+        """The closest answer in this scope with cosine similarity above `threshold`."""
+        vector = f"CAST('[{','.join(str(float(v)) for v in query_embedding)}]' AS vector(1536))"
+        where = f"scope_key = :scope AND 1 - (query_embedding <=> {vector}) > :threshold"
+        params = {"scope": scope_key, "threshold": threshold}
+        return await self._fetch(where, f"query_embedding <=> {vector} ASC", params, ttl_days)
 
-        Rows older than ``ttl_days`` (if given) are ignored as stale.
-        """
-        embedding_str = f"[{','.join(str(v) for v in query_embedding)}]"
-        ttl_clause = ""
-        params = {"threshold": threshold}
+    async def _fetch(self, where: str, order: str, params: dict, ttl_days: Optional[int]) -> Optional[QueryCache]:
         if ttl_days is not None:
-            ttl_clause = "AND created_at > now() - make_interval(days => :ttl_days)"
-            params["ttl_days"] = ttl_days
+            where += " AND created_at > now() - make_interval(days => :ttl_days)"
+            params = {**params, "ttl_days": ttl_days}
         result = await self.session.execute(
-            text(f"""
-                SELECT id, query_text, cached_response, created_at, hit_count
-                FROM query_cache
-                WHERE 1 - (query_embedding <=> '{embedding_str}'::vector(1536)) > :threshold
-                {ttl_clause}
-                ORDER BY query_embedding <=> '{embedding_str}'::vector(1536) ASC
-                LIMIT 1
-            """),
-            params,
+            text(f"SELECT {_COLUMNS} FROM query_cache WHERE {where} ORDER BY {order} LIMIT 1"), params,
         )
         row = result.fetchone()
         if row is None:
@@ -61,11 +73,8 @@ class CacheRepository:
         )
         await self.session.commit()
         return QueryCache(
-            id=row[0],
-            query_text=row[1],
-            cached_response=row[2],
-            created_at=row[3],
-            hit_count=row[4],
+            id=row[0], query_text=row[1], cached_response=row[2], created_at=row[3], hit_count=row[4],
+            sources=row[5], layout=row[6],
         )
 
     async def _evict_expired(self, ttl_days: Optional[int] = None) -> int:

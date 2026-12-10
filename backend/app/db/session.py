@@ -42,6 +42,9 @@ def get_engine():
             ),
             echo=False,
             pool_size=5,
+            # Neon drops idle connections when it suspends: check before use and do not keep them too long.
+            pool_pre_ping=True,
+            pool_recycle=300,
             max_overflow=10,
         )
     return _engine

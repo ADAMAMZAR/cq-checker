@@ -7,14 +7,12 @@ import os
 os.environ["PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION"] = "python"
 
 import logging
-from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.v1.router import api_v1_router
 from app.config import settings
-from app.db.init_db import init_db_tables
 
 logger = logging.getLogger(__name__)
 
@@ -33,15 +31,6 @@ API_TAGS = [
 ]
 
 
-@asynccontextmanager
-async def lifespan(app_instance: FastAPI):
-    try:
-        await init_db_tables()
-    except Exception as e:
-        logger.error(f"Failed to initialize database tables: {e}")
-    yield
-
-
 is_prod = settings.environment.lower() == "production"
 
 app = FastAPI(
@@ -49,7 +38,6 @@ app = FastAPI(
     description="Backend API for auditing certificates and logging results to Neon PostgreSQL",
     version="1.0.0",
     openapi_tags=API_TAGS,
-    lifespan=lifespan,
     docs_url=None if is_prod else "/docs",
     redoc_url=None if is_prod else "/redoc",
     openapi_url=None if is_prod else "/openapi.json",

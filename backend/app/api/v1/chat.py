@@ -1,4 +1,5 @@
 import json
+import logging
 import uuid
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
@@ -18,7 +19,9 @@ from app.schemas import (
 )
 from app.services import rag
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
+STREAM_ERROR_MESSAGE = "The assistant could not answer just now. Please try again."
 
 
 @router.post("/api/chat", response_model=ChatResponse, tags=["RAG Chatbot"])
@@ -35,7 +38,9 @@ async def chat(payload: ChatRequest):
                 ):
                     yield f"data: {json.dumps(event)}\n\n"
             except Exception as e:
-                yield f"data: {json.dumps({'error': str(e)})}\n\n"
+                # Exception text can quote connection strings or request URLs: log the type, send neither.
+                logger.error(f"Chat stream failed: {type(e).__name__}")
+                yield f"data: {json.dumps({'error': STREAM_ERROR_MESSAGE})}\n\n"
                 yield "data: [DONE]\n\n"
 
         return StreamingResponse(

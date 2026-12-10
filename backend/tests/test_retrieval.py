@@ -25,12 +25,16 @@ def _row(**kw):
 
 @pytest.mark.asyncio
 async def test_hybrid_search_returns_rows():
-    mock_session = AsyncMock()
-    mock_result = MagicMock()
-    mock_result.__iter__ = MagicMock(return_value=iter([
-        _row(), _row(child_id="c2", combined_score=0.7)
+    # Two queries: the seed pages, then the pages around each seed.
+    seeds = MagicMock()
+    seeds.__iter__ = MagicMock(return_value=iter([_row(), _row(document_id="d2", combined_score=0.7)]))
+    window = MagicMock()
+    window.__iter__ = MagicMock(return_value=iter([
+        MagicMock(page_number=2, page_content="page two", document_id="d1"),
+        MagicMock(page_number=2, page_content="other", document_id="d2"),
     ]))
-    mock_session.execute.return_value = mock_result
+    mock_session = AsyncMock()
+    mock_session.execute.side_effect = [seeds, window]
 
     rows = await hybrid_search(mock_session, [0.1] * 1536, "what is policy", k=3)
     assert len(rows) == 2

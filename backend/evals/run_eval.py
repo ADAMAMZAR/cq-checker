@@ -39,17 +39,6 @@ faithful is true only if every factual claim in the answer is stated in the pass
 """
 
 
-class _EmbeddingFailures(logging.Handler):
-    """Counts embedding errors, after which the pipeline silently uses fake vectors."""
-
-    def __init__(self):
-        super().__init__(level=logging.ERROR)
-        self.count = 0
-
-    def emit(self, record):
-        self.count += 1
-
-
 async def load_documents() -> Dict[str, dict]:
     async with get_session_factory()() as session:
         result = await session.execute(
@@ -69,6 +58,7 @@ async def _run_pipeline(row: dict, mode: str, trace: dict, retrieval: str = "v1"
     final = {}
     async for event in orchestrator.answer_query_stream(
         row["query"], history=history, use_cache=False, persist=False, trace=trace, retrieval=retrieval,
+        include_debug=True,
     ):
         if event.get("done"):
             final = event
@@ -84,9 +74,8 @@ def judge_faithfulness(answer: str, context: str, model: str) -> dict:
     return json.loads(response.text)
 
 
-async def evaluate_row(row: dict, documents: Dict[str, dict], failures: _EmbeddingFailures, args) -> dict:
+async def evaluate_row(row: dict, documents: Dict[str, dict], args) -> dict:
     trace: dict = {}
-    failures_before = failures.count
     result = {"id": row["id"], "category": row["category"], "query": row["query"]}
     try:
         final = await _run_pipeline(row, args.mode, trace, args.retrieval)
@@ -110,8 +99,6 @@ async def evaluate_row(row: dict, documents: Dict[str, dict], failures: _Embeddi
 
     if unresolved:
         result["invalid"] = f"expected documents not found: {', '.join(unresolved)}"
-    elif failures.count > failures_before:
-        result["invalid"] = "embedding call failed, retrieval used fake vectors"
     elif trace.get("llm_error"):
         result["invalid"] = f"generation failed: {trace['llm_error']}"
 
@@ -147,8 +134,6 @@ def _git_sha() -> str:
 
 
 async def run(rows: List[dict], args) -> dict:
-    failures = _EmbeddingFailures()
-    logging.getLogger("app.services.embeddings").addHandler(failures)
     try:
         documents = await load_documents()
         # Discarded: the first request pays for opening connections and clients.
@@ -159,7 +144,7 @@ async def run(rows: List[dict], args) -> dict:
             logging.getLogger(__name__).warning("Warm-up failed: %s", type(e).__name__)
         results = []
         for number, row in enumerate(rows, 1):
-            results.append(await evaluate_row(row, documents, failures, args))
+            results.append(await evaluate_row(row, documents, args))
             print(f"[{number}/{len(rows)}] {row['id']} {results[-1].get('invalid', 'ok')}".encode(
                 "ascii", "replace").decode())
     finally:

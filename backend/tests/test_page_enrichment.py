@@ -86,7 +86,7 @@ def test_a_failed_embedding_or_summary_raises_so_nothing_is_stored():
 
 def test_embed_documents_has_no_pseudo_vector_fallback():
     response = MagicMock(status_code=400)
-    with patch.object(embeddings.settings, "gemini_api_key", "test"), patch.object(embeddings.requests, "post", return_value=response):
+    with patch.object(embeddings.settings, "gemini_api_key", "test"), patch.object(embeddings._session, "post", return_value=response):
         with pytest.raises(RuntimeError):
             embeddings.embed_documents(["a"])
     with patch.object(embeddings.settings, "gemini_api_key", ""):
@@ -99,7 +99,7 @@ def test_embed_documents_sends_the_document_task_type():
     response = MagicMock(status_code=200)
     response.json.return_value = {"embeddings": [{"values": [0.0] * dim}]}
     key = patch.object(embeddings.settings, "gemini_api_key", "test")
-    with key, patch.object(embeddings.requests, "post", return_value=response) as post:
+    with key, patch.object(embeddings._session, "post", return_value=response) as post:
         assert len(embeddings.embed_documents(["a"])[0]) == dim
     assert post.call_args.kwargs["json"]["requests"][0]["taskType"] == "RETRIEVAL_DOCUMENT"
     assert "key=" not in post.call_args.args[0] and post.call_args.kwargs["headers"] == {"x-goog-api-key": "test"}
@@ -108,7 +108,7 @@ def test_embed_documents_sends_the_document_task_type():
 def test_a_connection_error_never_puts_the_request_url_or_key_in_the_message():
     error = embeddings.requests.ConnectionError("Max retries exceeded with url: /v1beta/models/m:batchEmbedContents?key=SECRET")
     with patch.object(embeddings.settings, "gemini_api_key", "SECRET"), patch.object(embeddings.time, "sleep"), \
-            patch.object(embeddings.requests, "post", side_effect=error):
+            patch.object(embeddings._session, "post", side_effect=error):
         with pytest.raises(RuntimeError) as caught:
             embeddings.embed_documents(["a"])
     assert "SECRET" not in str(caught.value) and "ConnectionError" in str(caught.value)
@@ -198,7 +198,7 @@ def _commit(enrich_side_effect):
     doc.title = "Guide"
     with patch.object(ingest, "get_session_factory", return_value=factory), \
             patch.object(ingest, "DocumentRepository", return_value=repo), patch.object(ingest, "PageRepository", return_value=pages), \
-            patch.object(ingest.embeddings, "embed_text", return_value=[0.0]), \
+            patch.object(ingest.embeddings, "embed_texts", side_effect=lambda t: [[0.0] for _ in t]), \
             patch.object(ingest.page_enrichment, "enrich_pages", side_effect=enrich_side_effect) as enrich:
         error = None
         try:

@@ -1,73 +1,75 @@
-"""Tests for the PDF -> Markdown parser (MiniMax + PyMuPDF fallback)."""
-
-import sys
-import os
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
-sys.modules['google._upb._message'] = None
-os.environ["PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION"] = "python"
+"""Tests for the PDF -> Markdown parser (Gemini Vision, PyMuPDF only without a key)."""
 
 from unittest.mock import MagicMock, patch
+
+import pytest
+
 from app.services import parser
 
 
-def _make_mini_pdf() -> bytes:
+def _make_pdf(*texts) -> bytes:
     import fitz
     doc = fitz.open()
-    page = doc.new_page()
-    page.insert_text((72, 72), "Test manual page one")
-    doc.new_page()
-    doc.close()
-    # rebuild with text on second page too
-    doc = fitz.open()
-    p1 = doc.new_page()
-    p1.insert_text((72, 72), "Page one content here")
-    p2 = doc.new_page()
-    p2.insert_text((72, 72), "Page two content here")
+    for text in texts:
+        page = doc.new_page()
+        if text:
+            page.insert_text((72, 72), text)
     data = doc.tobytes()
     doc.close()
     return data
 
 
-def test_pymupdf_fallback_without_minimax_key():
-    with patch("app.config.settings.minimax_api_key", ""):
-        pages, in_t, out_t, cost = parser.parse_pdf_to_markdown(_make_mini_pdf())
-    assert len(pages) == 2
-    assert pages[0]["page_number"] == 1
-    assert "Page one" in pages[0]["text"]
-    assert pages[1]["page_number"] == 2
-    assert in_t == 0
+def _client(answer_for_call):
+    """A fake genai client whose generate_content calls `answer_for_call(n)` for the n-th call."""
+    calls = []
+
+    def generate(**kwargs):
+        calls.append(kwargs)
+        result = answer_for_call(len(calls))
+        if isinstance(result, Exception):
+            raise result
+        return MagicMock(text=result, usage_metadata=MagicMock(prompt_token_count=10, candidates_token_count=2))
+
+    client = MagicMock()
+    client.models.generate_content.side_effect = generate
+    return client, calls
 
 
-def test_minimax_success_splits_by_page():
-    mock_resp = MagicMock()
-    mock_resp.raise_for_status.return_value = None
-    mock_resp.json.return_value = {
-        "choices": [{"message": {"content": (
-            "<!-- PAGE 1 -->\n# Intro\nSome content.\n\n"
-            "<!-- PAGE 2 -->\n# Chapter 2\nMore content here."
-        )}}],
-        "usage": {"total_tokens": 1500},
-    }
-    with patch("app.config.settings.minimax_api_key", "mm-test"):
-        with patch("requests.post", return_value=mock_resp):
-            pages, in_t, out_t, cost = parser.parse_pdf_to_markdown(b"%PDF-fake")
-    assert len(pages) == 2
-    assert pages[0]["page_number"] == 1
-    assert "Intro" in pages[0]["text"]
-    assert pages[1]["page_number"] == 2
-    assert in_t == 1500
+def _parse(pdf, answer_for_call):
+    client, calls = _client(answer_for_call)
+    with patch.object(parser.settings, "gemini_api_key", "test"), patch("google.genai.Client", return_value=client), \
+            patch.object(parser.time, "sleep"):
+        return parser.parse_pdf_to_markdown(pdf), calls
 
 
-def test_minimax_failure_falls_back_to_pymupdf():
-    mock_resp = MagicMock()
-    mock_resp.raise_for_status.side_effect = Exception("MiniMax down")
-    with patch("app.config.settings.minimax_api_key", "mm-test"):
-        with patch("requests.post", return_value=mock_resp):
-            pages, _, _, _ = parser.parse_pdf_to_markdown(_make_mini_pdf())
-    assert len(pages) == 2  # PyMuPDF fallback
+def test_without_a_key_the_selectable_text_is_used():
+    pages, in_t, _, cost = parser.parse_pdf_to_markdown(_make_pdf("Page one content", "Page two content"))
+    assert [p["page_number"] for p in pages] == [1, 2] and "Page one" in pages[0]["text"]
+    assert in_t == 0 and cost == 0.0
 
 
-def test_split_markdown_by_page_no_markers():
-    pages = parser._split_markdown_by_page("Just some plain markdown.")
-    assert len(pages) == 1
-    assert pages[0]["page_number"] == 1
+def test_vision_text_is_returned_with_token_counts():
+    (pages, in_t, out_t, cost), _ = _parse(_make_pdf("Page one"), lambda n: "# Intro\nbody")
+    assert pages == [{"page_number": 1, "text": "# Intro\nbody"}]
+    assert (in_t, out_t) == (10, 2) and cost > 0
+
+
+def test_a_transient_failure_is_retried():
+    (pages, *_), calls = _parse(_make_pdf("Page one"), lambda n: RuntimeError("503") if n == 1 else "# ok")
+    assert pages[0]["text"] == "# ok" and len(calls) == 2
+
+
+def test_a_page_the_model_cannot_read_raises_instead_of_storing_raw_text():
+    with pytest.raises(parser.OCRError) as caught:
+        _parse(_make_pdf("Page one"), lambda n: RuntimeError("quota"))
+    assert caught.value.failed_pages == [1] and "Nothing was stored" in str(caught.value)
+
+
+def test_an_empty_answer_for_a_page_with_text_is_a_failure():
+    with pytest.raises(parser.OCRError):
+        _parse(_make_pdf("Page one"), lambda n: "")
+
+
+def test_a_blank_page_is_skipped_not_failed():
+    (pages, *_), _ = _parse(_make_pdf(""), lambda n: "")
+    assert pages == []

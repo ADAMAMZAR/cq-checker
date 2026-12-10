@@ -9,11 +9,11 @@ from sqlalchemy import text
 
 from app.db.session import Base
 from app.models.tables import (
-    Document, ParentChunk, ChildChunk,
+    Document,
     CertificateVerification, QueryCache,
     Supplier, AuditLog, DocumentEvidence,
 )
-from app.repositories.documents import DocumentRepository, ChunkRepository
+from app.repositories.documents import DocumentRepository, PageRepository
 from app.repositories.certificates import CertificateRepository
 from app.repositories.cache import CacheRepository
 from app.repositories.supplier_audit import SupplierRepository, AuditLogRepository, DocumentEvidenceRepository
@@ -197,7 +197,13 @@ class TestCacheRepository:
     @pytest.mark.asyncio
     async def test_put_and_find_cached(self, db_session):
         repo = CacheRepository(db_session)
-        await repo.put(query_text="What is the policy?", cached_response="The policy is X.")
+        await repo.put(
+            query_text="What is the policy?", cached_response="The policy is X.",
+            scope_key="test", query_norm="what is the policy",
+        )
+        found = await repo.find_exact("test", "what is the policy")
+        assert found.cached_response == "The policy is X."
+        assert await repo.find_exact("another scope", "what is the policy") is None
         # Note: find_cached requires vector similarity, which needs pgvector.
         # This test just verifies the put works.
         # Full vector similarity test requires a running pgvector database.

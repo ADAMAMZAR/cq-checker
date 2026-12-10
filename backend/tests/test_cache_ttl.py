@@ -19,16 +19,17 @@ async def test_find_cached_adds_ttl_clause():
 
     mock_session = AsyncMock()
     row = MagicMock()
-    row.__getitem__ = lambda self, i: [1, "q", "answer", datetime.now(timezone.utc), 3][i]
+    row.__getitem__ = lambda self, i: [1, "q", "answer", datetime.now(timezone.utc), 3, [], "UNIFIED"][i]
     mock_result = MagicMock()
     mock_result.fetchone.return_value = row
     mock_session.execute.return_value = mock_result
 
     repo = CacheRepository(mock_session)
-    found = await repo.find_cached([0.1] * 1536, threshold=0.93, ttl_days=30)
+    found = await repo.find_cached([0.1] * 1536, "scope-a", threshold=0.95, ttl_days=30)
 
     select_sql = mock_session.execute.call_args_list[0][0][0]
     assert "make_interval(days => :ttl_days)" in str(select_sql)
+    assert "scope_key = :scope" in str(select_sql)
     assert found.cached_response == "answer"
     assert found.hit_count == 3
     # hit_count increment + commit
@@ -46,7 +47,7 @@ async def test_find_cached_no_ttl_when_none():
     mock_session.execute.return_value = mock_result
 
     repo = CacheRepository(mock_session)
-    found = await repo.find_cached([0.1] * 1536, threshold=0.93, ttl_days=None)
+    found = await repo.find_cached([0.1] * 1536, "scope-a", threshold=0.95, ttl_days=None)
 
     sql = mock_session.execute.call_args[0][0]
     assert "make_interval" not in str(sql)

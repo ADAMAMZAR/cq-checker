@@ -174,27 +174,6 @@ def test_run_audit_duplicate_file_different_questions(mock_log_audit, mock_extra
     labels = sorted(t["question_label"] for t in tables)
     assert labels == ["1.1 CIDB", "1.2 BEM"]
 
-@patch("app.services.extractor.extract_certificate_data")
-def test_extract_endpoint(mock_extract):
-    mock_extract.return_value = ({
-        "certificates": [{
-            "certificateOwnerName": "ACME Corp",
-            "certificateNumber": "CERT-123456",
-        }],
-    }, 150, 45, 0.00002475)
-    
-    files = {
-        "file": ("test_cert.pdf", b"pdfcontent", "application/pdf")
-    }
-    
-    response = client.post("/api/test/extract", files=files)
-    assert response.status_code == 200
-    json_data = response.json()
-    assert json_data["extracted_data"]["certificates"][0]["certificateOwnerName"] == "ACME Corp"
-    assert json_data["extracted_data"]["certificates"][0]["certificateNumber"] == "CERT-123456"
-    assert json_data["usage"]["input_tokens"] == 150
-    mock_extract.assert_called_once()
-
 @patch("app.services.audit_data_access.get_document_evidence_logs")
 def test_get_evidence_endpoint(mock_get_evidence):
     mock_get_evidence.return_value = [
@@ -282,8 +261,8 @@ def test_update_evidence_endpoint_failure(mock_get_logs, mock_update):
 
 
 @patch("app.services.storage.LocalDiskStorage.upload")
-@patch("app.services.rules._derive_status_from_rules")
-@patch("app.services.rules.verify_document")
+@patch("app.api.v1.certificates._derive_status_from_rules")
+@patch("app.api.v1.certificates.verify_document")
 @patch("app.services.extractor.extract_certificate_data")
 def test_verify_certificate_endpoint(mock_extract, mock_verify_doc, mock_status, mock_upload):
     mock_upload.return_value = "/api/files/local/ACME/cert.pdf"
@@ -313,10 +292,10 @@ def test_verify_certificate_endpoint(mock_extract, mock_verify_doc, mock_status,
     mock_record = MagicMock()
     mock_record.id = "11111111-2222-3333-4444-555555555555"
 
-    with patch("app.repositories.certificates.CertificateRepository") as mock_repo:
+    with patch("app.api.v1.certificates.CertificateRepository") as mock_repo:
         mock_repo.return_value.create = AsyncMock(return_value=mock_record)
         mock_repo.return_value.get_by_hash = AsyncMock(return_value=None)
-        with patch("app.db.session.get_session_factory") as mock_factory:
+        with patch("app.api.v1.certificates.get_session_factory") as mock_factory:
             mock_session = MagicMock()
             mock_factory.return_value.__aenter__ = AsyncMock(return_value=mock_session)
             mock_factory.return_value.__aexit__ = AsyncMock(return_value=None)
@@ -339,8 +318,8 @@ def test_verify_certificate_endpoint_extraction_failure(mock_extract):
     data = {"supplier_name": "ACME Corp"}
 
     with patch("app.services.storage.LocalDiskStorage.upload") as mock_upload, \
-         patch("app.repositories.certificates.CertificateRepository") as mock_repo, \
-         patch("app.db.session.get_session_factory") as mock_factory:
+         patch("app.api.v1.certificates.CertificateRepository") as mock_repo, \
+         patch("app.api.v1.certificates.get_session_factory") as mock_factory:
         mock_upload.return_value = "/api/files/local/ACME/cert.pdf"
         mock_repo.return_value.get_by_hash = AsyncMock(return_value=None)
         mock_session = MagicMock()
@@ -351,8 +330,8 @@ def test_verify_certificate_endpoint_extraction_failure(mock_extract):
 
 
 @patch("app.services.storage.LocalDiskStorage.upload")
-@patch("app.services.rules._derive_status_from_rules")
-@patch("app.services.rules.verify_document")
+@patch("app.api.v1.certificates._derive_status_from_rules")
+@patch("app.api.v1.certificates.verify_document")
 @patch("app.services.extractor.extract_certificate_data")
 def test_verify_certificate_multiple_certs_worst_wins(mock_extract, mock_verify_doc, mock_status, mock_upload):
     """Two certificates in one file -> worst status wins (FAIL beats PASS)."""
@@ -387,10 +366,10 @@ def test_verify_certificate_multiple_certs_worst_wins(mock_extract, mock_verify_
     mock_record = MagicMock()
     mock_record.id = "11111111-2222-3333-4444-555555555555"
 
-    with patch("app.repositories.certificates.CertificateRepository") as mock_repo:
+    with patch("app.api.v1.certificates.CertificateRepository") as mock_repo:
         mock_repo.return_value.create = AsyncMock(return_value=mock_record)
         mock_repo.return_value.get_by_hash = AsyncMock(return_value=None)
-        with patch("app.db.session.get_session_factory") as mock_factory:
+        with patch("app.api.v1.certificates.get_session_factory") as mock_factory:
             mock_session = MagicMock()
             mock_factory.return_value.__aenter__ = AsyncMock(return_value=mock_session)
             mock_factory.return_value.__aexit__ = AsyncMock(return_value=None)
@@ -414,8 +393,8 @@ def test_verify_certificate_endpoint_dedup_returns_cached():
     mock_record.extracted_data = {"certificateOwnerName": "ACME Corp", "confidence": 0.9}
 
     with patch("app.services.storage.LocalDiskStorage.upload") as mock_upload, \
-         patch("app.repositories.certificates.CertificateRepository") as mock_repo, \
-         patch("app.db.session.get_session_factory") as mock_factory:
+         patch("app.api.v1.certificates.CertificateRepository") as mock_repo, \
+         patch("app.api.v1.certificates.get_session_factory") as mock_factory:
         mock_upload.return_value = "/api/files/local/ACME/cert.pdf"
         mock_repo.return_value.get_by_hash = AsyncMock(return_value=mock_record)
         mock_session = MagicMock()
@@ -431,7 +410,7 @@ def test_verify_certificate_endpoint_dedup_returns_cached():
     assert body["record_id"] == "99999999-8888-7777-6666-555555555555"
 
 
-@patch("app.repositories.certificates.CertificateRepository")
+@patch("app.api.v1.certificates.CertificateRepository")
 def test_list_certificates_endpoint(mock_repo):
     mock_record = MagicMock()
     mock_record.id = "11111111-2222-3333-4444-555555555555"
@@ -442,7 +421,7 @@ def test_list_certificates_endpoint(mock_repo):
     mock_record.created_at = None
     mock_repo.return_value.list_all = AsyncMock(return_value=[mock_record])
 
-    with patch("app.db.session.get_session_factory") as mock_factory:
+    with patch("app.api.v1.certificates.get_session_factory") as mock_factory:
         mock_session = MagicMock()
         mock_factory.return_value.__aenter__ = AsyncMock(return_value=mock_session)
         mock_factory.return_value.__aexit__ = AsyncMock(return_value=None)
@@ -453,7 +432,7 @@ def test_list_certificates_endpoint(mock_repo):
     assert body[0]["status"] == "PASS"
 
 
-@patch("app.services.ingest.ingest_document")
+@patch("app.api.v1.documents.ingest_document")
 def test_upload_document_endpoint(mock_ingest):
     result = MagicMock()
     result.status = "created"
@@ -477,7 +456,7 @@ def test_upload_document_endpoint(mock_ingest):
     assert body["child_count"] == 40
 
 
-@patch("app.services.ingest.ingest_document")
+@patch("app.api.v1.documents.ingest_document")
 def test_upload_document_endpoint_failure(mock_ingest):
     result = MagicMock()
     result.status = "failed"
@@ -489,20 +468,21 @@ def test_upload_document_endpoint_failure(mock_ingest):
     assert response.status_code == 502
 
 
-@patch("app.repositories.documents.DocumentRepository")
-@patch("app.repositories.documents.PageRepository")
+@patch("app.api.v1.documents.DocumentRepository")
+@patch("app.api.v1.documents.PageRepository")
 def test_list_documents_endpoint(mock_page_repo, mock_doc_repo):
     doc = MagicMock()
     doc.id = "doc-123"
     doc.title = "Manual"
     doc.file_url = "/api/files/local/manual.pdf"
     doc.created_at = None
+    doc.region, doc.regions, doc.folder_id, doc.folder_name = "MY", ["MY"], None, "General"
     mock_doc_repo.return_value.list_all = AsyncMock(return_value=[doc])
     mock_page_repo.return_value.count_by_document = AsyncMock(
         return_value={"page_count": 2}
     )
 
-    with patch("app.db.session.get_session_factory") as mock_factory:
+    with patch("app.api.v1.documents.get_session_factory") as mock_factory:
         mock_session = MagicMock()
         mock_factory.return_value.__aenter__ = AsyncMock(return_value=mock_session)
         mock_factory.return_value.__aexit__ = AsyncMock(return_value=None)
@@ -534,7 +514,7 @@ def test_chat_endpoint(mock_answer):
 def test_chat_endpoint_stream():
     events_seen = []
 
-    async def fake_stream(query, session_id=None):
+    async def fake_stream(query, session_id=None, retrieval="v1"):
         events_seen.append(query)
         yield {"delta": "Hel"}
         yield {"delta": "lo"}

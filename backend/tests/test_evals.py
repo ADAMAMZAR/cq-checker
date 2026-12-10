@@ -9,6 +9,11 @@ from evals import export_candidates, metrics, run_eval
 from evals.golden import load_golden, validate_row
 
 
+async def _aiter(items):
+    for item in items:
+        yield item
+
+
 def _row(**overrides):
     row = {
         "id": "q1", "query": "How to register in Australia?", "category": "single_region",
@@ -142,7 +147,7 @@ def harness(tmp_path):
     with patch(f"{orch}.get_session_factory", return_value=MagicMock(return_value=session_cm)), \
          patch("app.services.embeddings.embed_text", return_value=[0.1] * 1536), \
          patch(f"{orch}.hybrid_search", new_callable=AsyncMock, return_value=[hit]), \
-         patch(f"{orch}._iter_gemini_stream", side_effect=lambda m: iter(
+         patch(f"{orch}._iter_gemini_stream", side_effect=lambda m: _aiter(
              [("Register online [1]", None), ("", {"prompt_tokens": 10, "completion_tokens": 5})])), \
          patch("app.repositories.cache.CacheRepository.find_cached", new_callable=AsyncMock) as find, \
          patch("app.repositories.chat.ChatLogRepository.add", new_callable=AsyncMock) as log, \

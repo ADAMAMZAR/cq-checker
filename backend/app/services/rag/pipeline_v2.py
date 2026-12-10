@@ -1,9 +1,10 @@
 """Redesigned retrieval: scope -> embed -> per-region candidates -> rerank -> evidence selection.
 
-Replaces `hybrid_search` when `retrieval="v2"` is passed to the orchestrator. It does not touch the
-semantic cache, which is not region-aware.
+Replaces `hybrid_search` when `retrieval="v2"` is passed to the orchestrator. The answer cache is
+the orchestrator's job.
 """
 
+import asyncio
 from dataclasses import replace
 from typing import List, Optional, Sequence, Tuple
 
@@ -30,6 +31,7 @@ async def retrieve(
     history: Optional[Sequence[dict]],
     trace: dict,
     regions: Optional[Sequence[str]] = None,
+    embedding: Optional[List[float]] = None,
 ) -> Tuple[List[dict], Scope]:
     scope = resolve_scope(query)
     if regions:
@@ -39,8 +41,9 @@ async def retrieve(
         target_regions=list(scope.target_regions), scope_reason=scope.reason, retrieval="v2",
     )
     text_to_search = search_text(query, history)
-    with timed(trace, "embed"):
-        embedding = embeddings.embed_text(normalize_query(text_to_search))
+    if embedding is None:  # the caller passes one it has already made for a stand-alone question
+        with timed(trace, "embed"):
+            embedding = await asyncio.to_thread(embeddings.embed_text, normalize_query(text_to_search))
     with timed(trace, "search"):
         found = await fetch_candidates(session, embedding, text_to_search, scope.target_regions)
     with timed(trace, "rerank"):

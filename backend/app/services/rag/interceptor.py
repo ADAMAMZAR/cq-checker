@@ -25,7 +25,7 @@ SYSTEM_PROMPT = (
 
 OUT_OF_SCOPE_PATTERNS = [
     re.compile(p, re.IGNORECASE) for p in [
-        r"\b(recipe|cook|bake|weather|forecast|movie|song|joke|sport|football|soccer|cricket|fifa|world cup|olympics|match|tournament|trophy)\b",
+        r"\b(recipe|cook|bake|weather|forecast|movie|song|joke|sport|football|soccer|cricket|fifa|world cup|olympics|tournament|trophy)\b",
         r"\bwho (is|was|will) (president|prime minister|actor|singer|coach|win|winner)\b",
         r"\b(which|what) (team|country|player) (win|won|will win)\b",
         r"\bhow to (code|program|build a website|fix my car)\b",

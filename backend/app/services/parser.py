@@ -4,21 +4,22 @@ Primary: Renders PDF pages to high-resolution PNG images and calls Gemini 3.5 Fl
 in parallel threads to extract selectable text, screenshot form fields, required asterisk (*) inputs,
 button callouts, and diagrams into rich Markdown.
 
-Fallback: PyMuPDF local text extraction so the pipeline works offline.
+Without a GEMINI_API_KEY (local development), PyMuPDF text extraction is used instead. With a key,
+a page that OCR cannot read raises OCRError: its raw text is never stored in its place.
 """
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import logging
+import time
 from typing import List, Tuple
 
 from app.config import settings
+from app.services.pricing import billed_output_tokens, cost_usd
 
 logger = logging.getLogger(__name__)
 
 MAX_PAGES = 200  # generous cap for manuals
-
-GEMINI_INPUT_RATE = 0.30 / 1_000_000
-GEMINI_OUTPUT_RATE = 2.50 / 1_000_000
+OCR_ATTEMPTS = 3
 
 
 def _pyMuPDF_pages(file_bytes: bytes) -> List[dict]:
@@ -44,48 +45,40 @@ def _pyMuPDF_pages(file_bytes: bytes) -> List[dict]:
     return pages
 
 
+class OCRError(RuntimeError):
+    def __init__(self, failed_pages: List[int], reason: str):
+        self.failed_pages = sorted(failed_pages)
+        shown = ", ".join(str(p) for p in self.failed_pages[:20]) + (" …" if len(self.failed_pages) > 20 else "")
+        super().__init__(f"OCR failed on page(s) {shown} ({reason}). Nothing was stored; try the upload again.")
+
+
 def _parse_single_page_vision(client, model: str, prompt: str, png_bytes: bytes, page_num: int, raw_text: str, types_module) -> Tuple[int, str, int, int]:
-    """Parse 1 page image with Gemini Flash Vision."""
-    try:
-        response = client.models.generate_content(
-            model=model,
-            contents=[
-                prompt,
-                types_module.Part.from_bytes(data=png_bytes, mime_type="image/png"),
-            ],
-        )
-        text = response.text.strip() if response.text else ""
-        if not text:
-            text = raw_text
+    """Parse 1 page image with Gemini Flash Vision. Raises OCRError when it cannot read the page."""
+    reason = "empty response"
+    for attempt in range(OCR_ATTEMPTS):
+        try:
+            response = client.models.generate_content(
+                model=model,
+                contents=[
+                    prompt,
+                    types_module.Part.from_bytes(data=png_bytes, mime_type="image/png"),
+                ],
+            )
+            text = response.text.strip() if response.text else ""
+            # A page with no text at all (a blank or purely decorative page) is fine; an empty answer
+            # for a page that does contain text is a failure.
+            if text or not raw_text:
+                um = getattr(response, "usage_metadata", None)
+                in_tok = (getattr(um, "prompt_token_count", 0) or 0) if um else 0
+                out_tok = billed_output_tokens(um)
+                return page_num, text, in_tok, out_tok
+        except Exception as err:
+            reason = type(err).__name__
+            logger.error(f"Gemini vision parse failed on page {page_num}: {reason}")
+        if attempt + 1 < OCR_ATTEMPTS:
+            time.sleep(2 ** attempt)
+    raise OCRError([page_num], reason)
 
-        in_tok = 0
-        out_tok = 0
-        um = getattr(response, "usage_metadata", None)
-        if um:
-            in_tok = getattr(um, "prompt_token_count", 0) or 0
-            out_tok = getattr(um, "candidates_token_count", 0) or 0
-
-        return page_num, text, in_tok, out_tok
-    except Exception as err:
-        logger.error(f"Gemini vision parse failed on page {page_num}: {err}")
-        return page_num, raw_text, 0, 0
-
-
-def _parse_pdf_with_gemini_vision(file_bytes: bytes) -> Tuple[List[dict], int, int, float]:
-    """Render PDF pages to PNG images and call Gemini Flash Vision in parallel threads."""
-    try:
-        import fitz
-        from google import genai
-        from google.genai import types
-    except ImportError as e:
-        logger.warning(f"Vision OCR dependency missing ({e}) — falling back to PyMuPDF text.")
-        return _pyMuPDF_pages(file_bytes), 0, 0, 0.0
-
-    try:
-        doc = fitz.open(stream=file_bytes, filetype="pdf")
-    except Exception as e:
-        logger.error(f"PyMuPDF open failed: {e}")
-        return [], 0, 0, 0.0
 
 VISION_OCR_PROMPT = (
     "You are an expert Document, Slide, Manual, and UI Form OCR Parser.\n"
@@ -109,13 +102,9 @@ VISION_OCR_PROMPT = (
 
 def _parse_pdf_with_gemini_vision(file_bytes: bytes) -> Tuple[List[dict], int, int, float]:
     """Render PDF pages to PNG images and call Gemini Flash Vision in parallel threads."""
-    try:
-        import fitz
-        from google import genai
-        from google.genai import types
-    except ImportError as e:
-        logger.warning(f"Vision OCR dependency missing ({e}) — falling back to PyMuPDF text.")
-        return _pyMuPDF_pages(file_bytes), 0, 0, 0.0
+    import fitz
+    from google import genai
+    from google.genai import types
 
     try:
         doc = fitz.open(stream=file_bytes, filetype="pdf")
@@ -127,6 +116,7 @@ def _parse_pdf_with_gemini_vision(file_bytes: bytes) -> Tuple[List[dict], int, i
     prompt = VISION_OCR_PROMPT
 
     page_tasks = []
+    failed: List[int] = []
     for i, page in enumerate(doc):
         if i >= MAX_PAGES:
             break
@@ -137,19 +127,20 @@ def _parse_pdf_with_gemini_vision(file_bytes: bytes) -> Tuple[List[dict], int, i
             raw_text = page.get_text().strip()
             page_tasks.append((page_num, png_bytes, raw_text))
         except Exception as pe:
-            logger.error(f"Failed rendering page {page_num}: {pe}")
+            logger.error(f"Failed rendering page {page_num}: {type(pe).__name__}")
+            failed.append(page_num)
 
     doc.close()
 
-    if not page_tasks:
+    if not page_tasks and not failed:
         return [], 0, 0, 0.0
 
     parsed_map = {}
     total_in = 0
     total_out = 0
+    reason = "page could not be rendered"
 
-    max_workers = min(20, len(page_tasks))
-    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+    with ThreadPoolExecutor(max_workers=max(1, min(20, len(page_tasks)))) as executor:
         futures = [
             executor.submit(
                 _parse_single_page_vision,
@@ -164,14 +155,22 @@ def _parse_pdf_with_gemini_vision(file_bytes: bytes) -> Tuple[List[dict], int, i
             for p_num, png_bytes, raw_txt in page_tasks
         ]
         for f in as_completed(futures):
-            p_num, text, in_tok, out_tok = f.result()
+            try:
+                p_num, text, in_tok, out_tok = f.result()
+            except OCRError as e:
+                failed.extend(e.failed_pages)
+                reason = "the model could not read them"
+                continue
             if text:
                 parsed_map[p_num] = text
             total_in += in_tok
             total_out += out_tok
 
+    if failed:
+        raise OCRError(failed, reason)
+
     pages = [{"page_number": p, "text": parsed_map[p]} for p in sorted(parsed_map.keys())]
-    cost = (total_in * GEMINI_INPUT_RATE) + (total_out * GEMINI_OUTPUT_RATE)
+    cost = cost_usd(settings.gemini_chat_model, total_in, total_out)
     return pages, total_in, total_out, cost
 
 

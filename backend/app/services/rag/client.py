@@ -12,13 +12,12 @@ from google import genai
 from google.genai import types
 
 from app.config import settings
+from app.services.pricing import billed_output_tokens, cost_usd
 
 logger = logging.getLogger(__name__)
 
 _client: Optional[genai.Client] = None
 
-INPUT_RATE = 0.30 / 1_000_000
-OUTPUT_RATE = 2.50 / 1_000_000
 STREAM_MAX_OUTPUT_TOKENS = 768
 V2_MAX_OUTPUT_TOKENS = 2500  # four full regional sections do not fit in 768
 
@@ -31,7 +30,7 @@ def _get_client() -> genai.Client:
 
 
 def _calculate_cost(in_tokens: int, out_tokens: int) -> float:
-    return (in_tokens * INPUT_RATE) + (out_tokens * OUTPUT_RATE)
+    return cost_usd(settings.gemini_chat_model, in_tokens, out_tokens)
 
 
 def _split_messages(messages: List[dict]) -> Tuple[Optional[str], List[dict]]:
@@ -52,9 +51,9 @@ def _split_messages(messages: List[dict]) -> Tuple[Optional[str], List[dict]]:
     return system, contents
 
 
-def _call_gemini(messages: List[dict], max_output_tokens: int = 1200) -> Tuple[str, int, int]:
+async def _call_gemini(messages: List[dict], max_output_tokens: int = 1200) -> Tuple[str, int, int]:
     system, contents = _split_messages(messages)
-    response = _get_client().models.generate_content(
+    response = await _get_client().aio.models.generate_content(
         model=settings.gemini_chat_model,
         contents=contents,
         config=types.GenerateContentConfig(
@@ -66,14 +65,14 @@ def _call_gemini(messages: List[dict], max_output_tokens: int = 1200) -> Tuple[s
     content = response.text.strip()
     usage = response.usage_metadata
     in_tokens = usage.prompt_token_count if usage else 0
-    out_tokens = usage.candidates_token_count if usage else 0
+    out_tokens = billed_output_tokens(usage)
     return content, in_tokens, out_tokens
 
 
-def _iter_gemini_stream(messages: List[dict], max_output_tokens: int = STREAM_MAX_OUTPUT_TOKENS):
+async def _iter_gemini_stream(messages: List[dict], max_output_tokens: int = STREAM_MAX_OUTPUT_TOKENS):
     """Stream Gemini completions. Yields (delta_text, usage_or_None) tuples."""
     system, contents = _split_messages(messages)
-    stream = _get_client().models.generate_content_stream(
+    stream = await _get_client().aio.models.generate_content_stream(
         model=settings.gemini_chat_model,
         contents=contents,
         config=types.GenerateContentConfig(
@@ -84,7 +83,7 @@ def _iter_gemini_stream(messages: List[dict], max_output_tokens: int = STREAM_MA
     )
     parts = []
     usage = None
-    for chunk in stream:
+    async for chunk in stream:
         if chunk.text:
             parts.append(chunk.text)
             yield chunk.text, None
@@ -92,7 +91,7 @@ def _iter_gemini_stream(messages: List[dict], max_output_tokens: int = STREAM_MA
         if um is not None and um.prompt_token_count is not None:
             usage = {
                 "prompt_tokens": um.prompt_token_count,
-                "completion_tokens": um.candidates_token_count or 0,
+                "completion_tokens": billed_output_tokens(um),
             }
     if usage is None and parts:
         est = max(1, sum(len(t.split()) for t in parts))
