@@ -3,9 +3,7 @@
 import { useCallback, useEffect, useRef, useState, useMemo } from "react";
 import dynamic from "next/dynamic";
 import {
-  IconRobot,
   IconTrash,
-  IconBulb,
   IconPlayerStop,
   IconSend,
 } from "@tabler/icons-react";
@@ -154,7 +152,6 @@ export default function Chatbot({ onGoHome }: ChatbotProps = {}) {
     });
   }, []);
 
-  // Load conversation history for the persisted session on first mount.
   useEffect(() => {
     const sid = getSessionId();
     fetchChatHistory(sid)
@@ -366,7 +363,7 @@ export default function Chatbot({ onGoHome }: ChatbotProps = {}) {
         setMessages((prev) =>
           prev.map((m) =>
             m.id === aiMsgId
-              ? { ...m, text: `⚠️ ${message}`, isStreaming: false }
+              ? { ...m, text: `Error: ${message}`, isStreaming: false }
               : m
           )
         );
@@ -387,7 +384,7 @@ export default function Chatbot({ onGoHome }: ChatbotProps = {}) {
       {
         id: `welcome-${Date.now()}`,
         sender: "ai",
-        text: "Chat cleared. Ask me anything about the compliance manuals.",
+        text: "Chat cleared. Ask anything about the procurement manuals.",
         timestamp: nowLabel(),
       },
     ]);
@@ -402,7 +399,7 @@ export default function Chatbot({ onGoHome }: ChatbotProps = {}) {
         {/* ── Left Sidebar (User Resizable: 25% min to 60% max) ── */}
         <aside
           style={{ width: `${leftWidth}%` }}
-          className="w-full shrink-0 flex flex-col h-full rounded-2xl border border-[var(--border-visible)] bg-[var(--bg-card)] shadow-xl overflow-hidden transition-all duration-75"
+          className="w-full shrink-0 flex flex-col h-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] overflow-hidden"
         >
           {pdfView ? (
             <CitationSidePanel
@@ -436,44 +433,39 @@ export default function Chatbot({ onGoHome }: ChatbotProps = {}) {
         {/* ── Resizable Drag Handle Divider ── */}
         <div
           onMouseDown={handleMouseDown}
-          className="hidden lg:flex w-3 items-center justify-center cursor-col-resize group shrink-0 select-none hover:bg-[var(--accent-primary-soft)] transition-colors rounded-full mx-1"
+          className="hidden lg:flex w-3 items-center justify-center cursor-col-resize group shrink-0 select-none mx-1"
           title="Drag left/right to resize panels (Min 25%, Max 60%)"
         >
-          <div className="w-1 h-10 rounded-full bg-[var(--border-subtle)] group-hover:bg-[var(--accent-primary-text)] group-active:bg-[var(--accent-primary)] transition-colors" />
+          <div className="w-1 h-10 rounded-full bg-[var(--border-subtle)] group-hover:bg-[var(--accent-primary)] transition-colors" />
         </div>
 
         {/* ── Center Chat Panel ── */}
-        <div className="flex-1 min-w-0 flex flex-col h-full rounded-2xl border border-[var(--border-visible)] bg-[var(--bg-card)] shadow-2xl overflow-hidden">
+        <div className="flex-1 min-w-0 flex flex-col h-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] overflow-hidden">
           {/* Top Header */}
-          <header className="px-6 py-4 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] flex items-center justify-between shrink-0">
-            <div className="flex items-center gap-3.5">
-              <div className="relative p-2.5 rounded-xl bg-[var(--accent-primary-soft)] border border-[var(--accent-primary-border)] text-[var(--accent-primary-text)]">
-                <IconRobot className="w-6 h-6" />
-                <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-[var(--accent-success)] border-2 border-[var(--bg-surface)] animate-pulse" />
-              </div>
-              <div>
-                <h2 className="font-sans text-base sm:text-lg font-bold text-[var(--heading-color)] leading-snug">
-                  Procurement Assistant
-                </h2>
-              </div>
+          <header className="px-5 py-3.5 border-b border-[var(--border-subtle)] bg-[var(--bg-card)] flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <h2 className="font-sans text-base font-semibold text-[var(--heading-color)] leading-snug truncate">
+                Procurement Assistant
+              </h2>
             </div>
             <div className="flex items-center gap-2">
               <button
                 onClick={handleClear}
-                className="icon-action p-2 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] hover:border-[var(--accent-danger-border)] text-[var(--text-secondary)] hover:text-[var(--accent-danger-text)] transition-all cursor-pointer"
+                className="icon-action inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--bg-card-solid)] border border-[var(--border-subtle)] hover:border-[var(--accent-danger-border)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--accent-danger-text)] hover:bg-[var(--accent-danger-soft)] transition-colors cursor-pointer"
                 title="Clear chat and reset session"
                 aria-label="Clear chat history"
               >
-                <IconTrash className="w-4 h-4" />
+                <IconTrash className="w-3.5 h-3.5" stroke={1.75} />
+                <span className="hidden sm:inline">Clear</span>
               </button>
             </div>
           </header>
 
           {/* Messages Stream Container */}
-          <div ref={scrollContainerRef} className="flex-1 overflow-y-auto p-4 sm:p-6 flex flex-col gap-6">
+          <div ref={scrollContainerRef} className="flex-1 overflow-y-auto p-5 sm:p-6 flex flex-col gap-5 bg-[var(--bg-page)]">
             {!historyLoaded ? (
               <div className="flex justify-center pt-12">
-                <span className="text-xs text-[var(--text-tertiary)] animate-pulse">Loading conversation…</span>
+                <span className="text-xs text-[var(--text-tertiary)]">Loading conversation…</span>
               </div>
             ) : (
               messages.map((msg) => (
@@ -496,9 +488,8 @@ export default function Chatbot({ onGoHome }: ChatbotProps = {}) {
                   <button
                     key={s}
                     onClick={() => handleSend(s)}
-                    className="px-3 py-1.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary-border-hover)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--accent-primary-text)] transition-all cursor-pointer flex items-center gap-1.5"
+                    className="px-3.5 py-1.5 rounded-full bg-[var(--bg-card-solid)] border border-[var(--border-visible)] hover:border-[var(--accent-primary-border-strong)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--accent-primary-text)] transition-colors cursor-pointer"
                   >
-                    <IconBulb className="w-3.5 h-3.5 text-[var(--accent-warning-text)] shrink-0" />
                     {s}
                   </button>
                 ))}
@@ -513,7 +504,7 @@ export default function Chatbot({ onGoHome }: ChatbotProps = {}) {
                   handleSend();
                 }
               }}
-              className="flex items-end gap-2 rounded-xl bg-[var(--bg-card)] border border-[var(--border-visible)] p-2 focus-within:border-[var(--accent-primary-border-focus)] focus-within:ring-2 focus-within:ring-[var(--accent-primary-ring)] transition-all"
+              className="flex items-end gap-2 rounded-xl bg-[var(--bg-input)] border border-[var(--border-visible)] p-2 focus-within:border-[var(--accent-primary-border-focus)] focus-within:ring-2 focus-within:ring-[var(--accent-primary-ring)] transition-colors"
             >
               <textarea
                 ref={textareaRef}
@@ -537,25 +528,27 @@ export default function Chatbot({ onGoHome }: ChatbotProps = {}) {
                 <button
                   type="button"
                   onClick={handleStop}
-                  className="icon-action p-2.5 rounded-xl font-bold text-white bg-[var(--accent-danger)] hover:opacity-90 shadow-md active:scale-95 transition-all flex items-center justify-center shrink-0 cursor-pointer mb-0.5"
+                  className="icon-action px-3 py-2 rounded-full font-medium text-xs text-white bg-[var(--accent-danger)] hover:bg-[var(--accent-primary-hover)] transition-colors flex items-center justify-center gap-1.5 shrink-0 cursor-pointer mb-0.5"
                   title="Stop response generation"
                   aria-label="Stop response generation"
                 >
-                  <IconPlayerStop className="w-4 h-4" />
+                  <IconPlayerStop className="w-3.5 h-3.5" stroke={1.75} />
+                  <span>Stop</span>
                 </button>
               ) : (
                 <button
                   type="submit"
                   disabled={!input.trim()}
-                  className={`icon-action p-2.5 rounded-xl font-bold text-white transition-all flex items-center justify-center shrink-0 cursor-pointer mb-0.5 ${
+                  className={`icon-action px-3.5 py-2 rounded-full font-medium text-xs transition-colors flex items-center justify-center gap-1.5 shrink-0 mb-0.5 ${
                     input.trim()
-                      ? "bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] shadow-md shadow-[var(--accent-primary-shadow)] active:scale-95"
-                      : "bg-[var(--accent-neutral-bg)] text-[var(--accent-neutral-text)] cursor-not-allowed"
+                      ? "btn-gpo-outline cursor-pointer"
+                      : "bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-muted)] cursor-not-allowed"
                   }`}
                   title="Send message (Enter)"
                   aria-label="Send message"
                 >
-                  <IconSend className="w-4 h-4" />
+                  <span>Send</span>
+                  <IconSend className="w-3.5 h-3.5" stroke={1.75} />
                 </button>
               )}
             </form>

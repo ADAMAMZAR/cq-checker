@@ -110,9 +110,9 @@ const PdfPageItem = memo(function PdfPageItem({
         itemRef.current = el;
         onRegisterRef(pNum, el);
       }}
-      className={`shadow-lg rounded-xl overflow-hidden bg-[var(--bg-card-solid)] border transition-all flex flex-col w-fit h-auto mx-auto ${
+      className={`rounded-lg overflow-hidden bg-[var(--bg-card-solid)] border transition-colors flex flex-col w-fit h-auto mx-auto ${
         pNum === pageNumber
-          ? "border-[var(--accent-primary-border)] ring-2 ring-[var(--accent-primary-ring)]"
+          ? "border-[var(--accent-primary-border-strong)]"
           : "border-[var(--border-subtle)]"
       }`}
     >
@@ -132,19 +132,19 @@ const PdfPageItem = memo(function PdfPageItem({
       ) : (
         <div
           style={{ width: `${pageWidth}px`, height: `${placeholderHeight}px` }}
-          className="flex items-center justify-center bg-[var(--bg-input)] text-xs text-[var(--text-tertiary)] font-mono animate-pulse"
+          className="flex items-center justify-center bg-[var(--bg-surface)] text-xs text-[var(--text-tertiary)] font-mono"
         >
-          <span>Page {pNum} (Scroll to render)</span>
+          <span>Page {pNum}</span>
         </div>
       )}
 
-      <div className="py-1 px-3 bg-[var(--bg-surface)] border-t border-[var(--border-subtle)] text-center text-[10px] font-mono font-semibold text-[var(--text-tertiary)] flex items-center justify-between w-full">
+      <div className="py-1.5 px-3 bg-[var(--bg-surface)] border-t border-[var(--border-subtle)] text-center text-[11px] font-mono tabular-nums text-[var(--text-tertiary)] flex items-center justify-between w-full">
         <span>
           Page {pNum} of {numPages}
         </span>
         {pNum === initialPage && (
-          <span className="px-1.5 py-0.5 rounded bg-[var(--accent-primary-soft)] text-[var(--accent-primary-text)] font-sans font-bold text-[9px]">
-            Cited Page
+          <span className="px-2 py-0.5 rounded-full bg-[var(--accent-primary-soft)] text-[var(--accent-primary-text)] border border-[var(--accent-primary-border)] font-sans font-medium text-[10px]">
+            Cited page
           </span>
         )}
       </div>
@@ -276,26 +276,26 @@ export default memo(function CitationSidePanel({
   return (
     <div className="flex flex-col h-full min-h-0 bg-[var(--bg-card)]">
       {/* Header with Back to Sources Button */}
-      <header className="flex items-center justify-between gap-2 px-3 py-2.5 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] shrink-0">
+      <header className="flex items-center justify-between gap-2 px-3 py-2.5 border-b border-[var(--border-subtle)] bg-[var(--bg-card)] shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <button
             onClick={onClose}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary-border)] hover:bg-[var(--accent-primary-soft)] text-[11px] font-bold text-[var(--heading-color)] hover:text-[var(--accent-primary-text)] transition-all cursor-pointer shrink-0 shadow-xs"
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[var(--bg-card-solid)] border border-[var(--border-visible)] hover:border-[var(--accent-primary-border-strong)] text-[11px] font-medium text-[var(--heading-color)] hover:text-[var(--accent-primary-text)] transition-colors cursor-pointer shrink-0"
             title="Return to System Sources list"
           >
-            <IconArrowLeft className="w-3.5 h-3.5 text-[var(--accent-primary-text)]" />
+            <IconArrowLeft className="w-3.5 h-3.5" stroke={1.75} />
             <span>Back</span>
           </button>
           <div className="min-w-0">
-            <p className="text-xs font-bold text-[var(--heading-color)] truncate">
+            <p className="text-xs font-semibold text-[var(--heading-color)] truncate">
               {title || "Source Document"}
             </p>
-            <p className="text-[10px] text-[var(--text-tertiary)] font-mono flex items-center gap-1">
+            <p className="text-[11px] text-[var(--text-tertiary)] font-mono tabular-nums flex items-center gap-1.5">
               <span>
                 Page {pageNumber}
                 {numPages ? ` of ${numPages}` : ""}
               </span>
-              <span className="uppercase text-[9px] px-1 rounded bg-[var(--bg-input)] text-[var(--accent-primary-text)] font-bold">
+              <span className="uppercase text-[10px] px-1.5 py-0.25 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] font-medium">
                 {viewerType}
               </span>
             </p>

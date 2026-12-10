@@ -112,13 +112,13 @@ export default function Footer() {
           {REGIONS.map((r) => (
             <div
               key={r.region}
-              className="flex flex-col gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 h-full transition-all duration-300 hover:border-[var(--accent-primary-border-hover)] hover:shadow-lg"
+              className="flex flex-col gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 h-full transition-colors hover:border-[var(--border-visible)]"
             >
               <div className="flex items-center gap-2 shrink-0">
-                <div className="w-7 h-7 flex items-center justify-center rounded-lg bg-[var(--accent-primary-soft)] text-[var(--accent-primary-text)] border border-[var(--accent-primary-border)]">
-                  <IconMapPin className="w-4 h-4" />
+                <div className="w-7 h-7 flex items-center justify-center rounded-lg bg-[var(--bg-surface)] text-[var(--text-secondary)] border border-[var(--border-subtle)]">
+                  <IconMapPin className="w-4 h-4" stroke={1.75} />
                 </div>
-                <h3 className="font-sans text-sm font-bold text-[var(--heading-color)]">
+                <h3 className="font-sans text-sm font-semibold text-[var(--heading-color)]">
                   {r.region}
                 </h3>
               </div>

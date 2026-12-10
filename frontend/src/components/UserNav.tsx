@@ -48,7 +48,6 @@ export default function UserNav() {
     };
   }, []);
 
-  // Close dropdown on click outside
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
@@ -81,40 +80,35 @@ export default function UserNav() {
       <button
         type="button"
         onClick={() => setIsDropdownOpen(!isDropdownOpen)}
-        className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-[var(--border-visible)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-card)] text-[var(--heading-color)] text-xs font-semibold shadow-sm hover:border-[var(--accent-primary-border)] transition-all cursor-pointer group"
+        className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-[var(--border-visible)] bg-[var(--bg-card-solid)] hover:bg-[var(--bg-surface)] text-[var(--heading-color)] text-xs font-medium transition-colors cursor-pointer"
         aria-expanded={isDropdownOpen}
       >
-        <div className="flex flex-col items-start text-left leading-tight">
-          <span className="text-xs font-bold text-[var(--heading-color)] group-hover:text-[var(--accent-primary-text)] transition-colors truncate max-w-[120px] sm:max-w-[150px]">
-            {session?.display_name || "Settings"}
-          </span>
-        </div>
+        <span className="truncate max-w-[140px] sm:max-w-[180px]">
+          {session?.display_name || "Portal User"}
+        </span>
         <IconChevronDown
-          className={`w-3.5 h-3.5 text-[var(--text-secondary)] transition-transform duration-200 ${isDropdownOpen ? "rotate-180" : ""
-            }`}
+          className={`w-3.5 h-3.5 text-[var(--text-secondary)] transition-transform duration-150 ${
+            isDropdownOpen ? "rotate-180" : ""
+          }`}
+          stroke={1.75}
         />
       </button>
 
-      {/* Main Unified Dropdown Menu */}
+      {/* Dropdown Menu */}
       {isDropdownOpen && (
-        <div className="absolute right-0 mt-2 w-64 rounded-2xl border border-[var(--border-visible)] bg-[var(--bg-card-solid)] shadow-2xl overflow-hidden animate-fade-in divide-y divide-[var(--border-subtle)] z-50">
-          {/* Header Info */}
-          <div className="p-3.5 bg-[var(--bg-elevated)] flex items-center gap-3">
-            <div className="overflow-hidden leading-tight">
-              <h4 className="text-xs font-bold text-[var(--heading-color)] truncate">
-                {session?.display_name || "Portal Settings"}
-              </h4>
-              {session?.email && (
-                <p className="text-[11px] text-[var(--text-secondary)] truncate font-mono">
-                  {session.email}
-                </p>
-              )}
-            </div>
+        <div className="absolute right-0 mt-2 w-64 rounded-xl border border-[var(--border-visible)] bg-[var(--bg-card-solid)] shadow-md overflow-hidden animate-fade-in divide-y divide-[var(--border-subtle)] z-50">
+          <div className="px-3.5 py-3 bg-[var(--bg-surface)]">
+            <h4 className="text-xs font-semibold text-[var(--heading-color)] truncate">
+              {session?.display_name || "Portal Settings"}
+            </h4>
+            {session?.email && (
+              <p className="text-[11px] text-[var(--text-secondary)] truncate font-mono mt-0.5">
+                {session.email}
+              </p>
+            )}
           </div>
 
-          {/* Menu Actions */}
           <div className="p-1.5 space-y-0.5">
-            {/* Admin Console Option (Conditional) */}
             {isAdmin && (
               <button
                 type="button"
@@ -122,53 +116,48 @@ export default function UserNav() {
                   setIsDropdownOpen(false);
                   router.push("/admin");
                 }}
-                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-[var(--heading-color)] hover:bg-[var(--accent-primary-soft)] hover:text-[var(--accent-primary-text)] transition-colors cursor-pointer"
+                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-[var(--heading-color)] hover:bg-[var(--bg-surface-hover)] transition-colors cursor-pointer"
               >
-                <IconSettings className="w-4 h-4 text-[var(--accent-primary-text)]" />
-                <div className="text-left flex-1">
-                  <div>Admin Console</div>
-                </div>
+                <IconSettings className="w-4 h-4 text-[var(--text-secondary)]" stroke={1.75} />
+                <span>Admin Console</span>
               </button>
             )}
 
-            {/* Language Option */}
             <button
               type="button"
               onClick={() => {
                 setIsDropdownOpen(false);
                 setShowLanguageModal(true);
               }}
-              className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold text-[var(--heading-color)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer"
+              className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-[var(--heading-color)] hover:bg-[var(--bg-surface-hover)] transition-colors cursor-pointer"
             >
               <div className="flex items-center gap-2.5">
-                <IconWorld className="w-4 h-4 text-[var(--text-secondary)]" />
+                <IconWorld className="w-4 h-4 text-[var(--text-secondary)]" stroke={1.75} />
                 <span>Language</span>
               </div>
-              <span className="text-[11px] font-medium text-[var(--text-tertiary)] flex items-center gap-1 bg-[var(--bg-elevated)] px-2 py-0.5 rounded-lg border border-[var(--border-subtle)]">
-                <span>{currentLocaleObj.flag}</span>
-                <span>{currentLocaleObj.nativeName}</span>
+              <span className="text-[11px] font-medium text-[var(--text-tertiary)] bg-[var(--bg-surface)] px-2 py-0.5 rounded-md border border-[var(--border-subtle)]">
+                {currentLocaleObj.nativeName}
               </span>
             </button>
 
-            {/* Theme Option */}
             <button
               type="button"
               onClick={() => {
                 setIsDropdownOpen(false);
                 setShowThemeModal(true);
               }}
-              className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold text-[var(--heading-color)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer"
+              className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-[var(--heading-color)] hover:bg-[var(--bg-surface-hover)] transition-colors cursor-pointer"
             >
               <div className="flex items-center gap-2.5">
                 {theme === "dark" ? (
-                  <IconMoon className="w-4 h-4 text-purple-400" />
+                  <IconMoon className="w-4 h-4 text-[var(--text-secondary)]" stroke={1.75} />
                 ) : (
-                  <IconSun className="w-4 h-4 text-amber-500" />
+                  <IconSun className="w-4 h-4 text-[var(--text-secondary)]" stroke={1.75} />
                 )}
                 <span>Theme</span>
               </div>
-              <span className="text-[11px] font-medium text-[var(--text-tertiary)] capitalize bg-[var(--bg-elevated)] px-2 py-0.5 rounded-lg border border-[var(--border-subtle)]">
-                {theme} Mode
+              <span className="text-[11px] font-medium text-[var(--text-tertiary)] capitalize bg-[var(--bg-surface)] px-2 py-0.5 rounded-md border border-[var(--border-subtle)]">
+                {theme}
               </span>
             </button>
           </div>
@@ -177,21 +166,24 @@ export default function UserNav() {
 
       {/* Language Selection Modal */}
       {showLanguageModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75">
-          <div className="relative w-full max-w-sm rounded-2xl border border-[var(--border-visible)] bg-[var(--bg-card-solid)] p-5 shadow-lg space-y-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40"
+          onClick={() => setShowLanguageModal(false)}
+        >
+          <div
+            className="relative w-full max-w-sm rounded-xl border border-[var(--border-visible)] bg-[var(--bg-card-solid)] p-5 shadow-lg space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
-              <div className="flex items-center gap-2">
-                <IconWorld className="w-5 h-5 text-[var(--accent-primary-text)]" />
-                <h3 className="font-sans text-sm font-bold text-[var(--heading-color)]">
-                  Select Language
-                </h3>
-              </div>
+              <h3 className="font-sans text-sm font-semibold text-[var(--heading-color)]">
+                Select language
+              </h3>
               <button
                 type="button"
                 onClick={() => setShowLanguageModal(false)}
-                className="p-1 rounded-lg text-[var(--text-tertiary)] hover:text-[var(--heading-color)] hover:bg-[var(--bg-elevated)] transition-colors"
+                className="p-1 rounded-lg text-[var(--text-tertiary)] hover:text-[var(--heading-color)] hover:bg-[var(--bg-surface-hover)] transition-colors cursor-pointer"
               >
-                <IconX className="w-4 h-4" />
+                <IconX className="w-4 h-4" stroke={1.75} />
               </button>
             </div>
 
@@ -203,20 +195,20 @@ export default function UserNav() {
                     key={option.code}
                     type="button"
                     onClick={() => handleSelectLocale(option.code)}
-                    className={`w-full flex items-center justify-between p-3 rounded-xl border text-xs transition-colors cursor-pointer ${isSelected
-                      ? "bg-[var(--accent-primary-soft)] border-[var(--accent-primary-border)] text-[var(--heading-color)] font-bold shadow-xs"
-                      : "bg-[var(--bg-elevated)] border-transparent hover:border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--heading-color)]"
-                      }`}
+                    className={`w-full flex items-center justify-between p-3 rounded-lg border text-xs transition-colors cursor-pointer ${
+                      isSelected
+                        ? "bg-[var(--accent-primary-soft)] border-[var(--accent-primary-border-strong)] text-[var(--heading-color)] font-semibold"
+                        : "bg-[var(--bg-card-solid)] border-[var(--border-subtle)] hover:border-[var(--border-visible)] text-[var(--text-secondary)] hover:text-[var(--heading-color)]"
+                    }`}
                   >
-                    <div className="flex items-center gap-3">
-                      <span className="text-base">{option.flag}</span>
-                      <div className="text-left">
-                        <div className="font-semibold text-xs">{option.nativeName}</div>
-                        <div className="text-[10px] text-[var(--text-tertiary)]">{option.name}</div>
+                    <div className="text-left">
+                      <div className="font-medium text-xs text-[var(--heading-color)]">
+                        {option.nativeName}
                       </div>
+                      <div className="text-[11px] text-[var(--text-tertiary)]">{option.name}</div>
                     </div>
                     {isSelected && (
-                      <IconCheck className="w-4 h-4 text-[var(--accent-primary-text)]" />
+                      <IconCheck className="w-4 h-4 text-[var(--accent-primary-text)]" stroke={2} />
                     )}
                   </button>
                 );
@@ -228,70 +220,75 @@ export default function UserNav() {
 
       {/* Theme Selection Modal */}
       {showThemeModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75">
-          <div className="relative w-full max-w-sm rounded-2xl border border-[var(--border-visible)] bg-[var(--bg-card-solid)] p-5 shadow-lg space-y-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40"
+          onClick={() => setShowThemeModal(false)}
+        >
+          <div
+            className="relative w-full max-w-sm rounded-xl border border-[var(--border-visible)] bg-[var(--bg-card-solid)] p-5 shadow-lg space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
-              <div className="flex items-center gap-2">
-                <IconSun className="w-5 h-5 text-[var(--accent-primary-text)]" />
-                <h3 className="font-sans text-sm font-bold text-[var(--heading-color)]">
-                  Appearance Theme
-                </h3>
-              </div>
+              <h3 className="font-sans text-sm font-semibold text-[var(--heading-color)]">
+                Appearance
+              </h3>
               <button
                 type="button"
                 onClick={() => setShowThemeModal(false)}
-                className="p-1 rounded-lg text-[var(--text-tertiary)] hover:text-[var(--heading-color)] hover:bg-[var(--bg-elevated)] transition-colors"
+                className="p-1 rounded-lg text-[var(--text-tertiary)] hover:text-[var(--heading-color)] hover:bg-[var(--bg-surface-hover)] transition-colors cursor-pointer"
               >
-                <IconX className="w-4 h-4" />
+                <IconX className="w-4 h-4" stroke={1.75} />
               </button>
             </div>
 
             <div className="space-y-2">
               <button
                 type="button"
-                onClick={() => handleSelectTheme("dark")}
-                className={`w-full flex items-center justify-between p-3.5 rounded-xl border text-xs transition-colors cursor-pointer ${theme === "dark"
-                  ? "bg-[var(--accent-primary-soft)] border-[var(--accent-primary-border)] text-[var(--heading-color)] font-bold shadow-xs"
-                  : "bg-[var(--bg-elevated)] border-transparent hover:border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--heading-color)]"
-                  }`}
+                onClick={() => handleSelectTheme("light")}
+                className={`w-full flex items-center justify-between p-3 rounded-lg border text-xs transition-colors cursor-pointer ${
+                  theme === "light"
+                    ? "bg-[var(--accent-primary-soft)] border-[var(--accent-primary-border-strong)] text-[var(--heading-color)]"
+                    : "bg-[var(--bg-card-solid)] border-[var(--border-subtle)] hover:border-[var(--border-visible)] text-[var(--text-secondary)]"
+                }`}
               >
                 <div className="flex items-center gap-3">
-                  <div className="p-2 rounded-lg bg-purple-500/10 text-purple-400 border border-purple-500/20">
-                    <IconMoon className="w-4 h-4" />
+                  <div className="w-8 h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] flex items-center justify-center text-[var(--heading-color)]">
+                    <IconSun className="w-4 h-4" stroke={1.75} />
                   </div>
                   <div className="text-left">
-                    <div className="font-bold text-xs">Dark Theme</div>
-                    <div className="text-[10px] font-normal text-[var(--text-tertiary)]">
-                      Sleek dark design for low light
+                    <div className="font-semibold text-xs text-[var(--heading-color)]">Light</div>
+                    <div className="text-[11px] text-[var(--text-tertiary)]">
+                      Default GPO white and red workspace
                     </div>
                   </div>
                 </div>
-                {theme === "dark" && (
-                  <IconCheck className="w-4 h-4 text-[var(--accent-primary-text)]" />
+                {theme === "light" && (
+                  <IconCheck className="w-4 h-4 text-[var(--accent-primary-text)]" stroke={2} />
                 )}
               </button>
 
               <button
                 type="button"
-                onClick={() => handleSelectTheme("light")}
-                className={`w-full flex items-center justify-between p-3.5 rounded-xl border text-xs transition-colors cursor-pointer ${theme === "light"
-                  ? "bg-[var(--accent-primary-soft)] border-[var(--accent-primary-border)] text-[var(--heading-color)] font-bold shadow-xs"
-                  : "bg-[var(--bg-elevated)] border-transparent hover:border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--heading-color)]"
-                  }`}
+                onClick={() => handleSelectTheme("dark")}
+                className={`w-full flex items-center justify-between p-3 rounded-lg border text-xs transition-colors cursor-pointer ${
+                  theme === "dark"
+                    ? "bg-[var(--accent-primary-soft)] border-[var(--accent-primary-border-strong)] text-[var(--heading-color)]"
+                    : "bg-[var(--bg-card-solid)] border-[var(--border-subtle)] hover:border-[var(--border-visible)] text-[var(--text-secondary)]"
+                }`}
               >
                 <div className="flex items-center gap-3">
-                  <div className="p-2 rounded-lg bg-amber-500/10 text-amber-500 border border-amber-500/20">
-                    <IconSun className="w-4 h-4" />
+                  <div className="w-8 h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] flex items-center justify-center text-[var(--heading-color)]">
+                    <IconMoon className="w-4 h-4" stroke={1.75} />
                   </div>
                   <div className="text-left">
-                    <div className="font-bold text-xs">Light Theme</div>
-                    <div className="text-[10px] font-normal text-[var(--text-tertiary)]">
-                      Clean light design for bright environments
+                    <div className="font-semibold text-xs text-[var(--heading-color)]">Dark</div>
+                    <div className="text-[11px] text-[var(--text-tertiary)]">
+                      Graphite surfaces for low light
                     </div>
                   </div>
                 </div>
-                {theme === "light" && (
-                  <IconCheck className="w-4 h-4 text-[var(--accent-primary-text)]" />
+                {theme === "dark" && (
+                  <IconCheck className="w-4 h-4 text-[var(--accent-primary-text)]" stroke={2} />
                 )}
               </button>
             </div>

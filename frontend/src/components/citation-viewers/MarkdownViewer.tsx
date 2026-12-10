@@ -209,9 +209,9 @@ export default function MarkdownViewer({
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center h-full p-8 text-center gap-3">
-        <IconLoader2 className="w-8 h-8 animate-spin text-[var(--accent-primary-text)]" />
-        <p className="text-xs font-semibold text-[var(--heading-color)]">
-          Loading document content...
+        <IconLoader2 className="w-6 h-6 animate-spin text-[var(--text-secondary)]" stroke={1.75} />
+        <p className="text-xs font-medium text-[var(--text-secondary)]">
+          Loading document content…
         </p>
       </div>
     );
@@ -247,26 +247,26 @@ export default function MarkdownViewer({
             ref={(el) => {
               blockRefs.current[block.block_id] = el;
             }}
-            className={`p-5 rounded-2xl bg-[var(--bg-card-solid)] border shadow-md transition-all ${
+            className={`p-5 rounded-xl bg-[var(--bg-card-solid)] border transition-colors ${
               isCitedBlock
-                ? "border-[var(--accent-primary-border)] ring-2 ring-[var(--accent-primary-ring)] bg-[var(--accent-primary-soft)]/20"
+                ? "border-[var(--accent-primary-border-strong)]"
                 : "border-[var(--border-subtle)]"
             }`}
           >
             {/* Uniform Card Header */}
             <div className="pb-3 mb-4 border-b border-[var(--border-subtle)] flex items-center justify-between">
-              <span className="text-xs font-bold text-[var(--heading-color)] font-mono flex items-center gap-2">
-                <span>📄 Q&A Pair #{block.page_number} of {qaBlocks.length}</span>
+              <span className="text-xs font-semibold text-[var(--heading-color)] font-mono tabular-nums">
+                Section {block.page_number} of {qaBlocks.length}
               </span>
               {isCitedBlock && (
-                <span className="px-2.5 py-0.5 rounded-full bg-[var(--accent-primary-soft)] text-[var(--accent-primary-text)] border border-[var(--accent-primary-border)] text-[10px] font-sans font-extrabold animate-pulse">
-                  Cited Q&A Pair
+                <span className="px-2.5 py-0.5 rounded-full bg-[var(--accent-primary-soft)] text-[var(--accent-primary-text)] border border-[var(--accent-primary-border)] text-[10px] font-sans font-medium">
+                  Cited section
                 </span>
               )}
             </div>
 
             {/* Rich Text Page Content */}
-            <div className="prose dark:prose-invert max-w-none text-xs leading-relaxed text-[var(--heading-color)] font-sans">
+            <div className="prose max-w-none text-xs leading-relaxed text-[var(--text-primary)] font-sans">
               <ReactMarkdown
                 remarkPlugins={[remarkGfm]}
                 components={{
@@ -276,23 +276,23 @@ export default function MarkdownViewer({
                     </div>
                   ),
                   th: ({ node, ...props }) => (
-                    <th className="px-3 py-1.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] font-bold text-left" {...props} />
+                    <th className="px-3 py-1.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] font-semibold text-left" {...props} />
                   ),
                   td: ({ node, ...props }) => (
-                    <td className="px-3 py-1.5 border border-[var(--border-subtle)] text-[var(--heading-color)]" {...props} />
+                    <td className="px-3 py-1.5 border border-[var(--border-subtle)] text-[var(--text-primary)]" {...props} />
                   ),
-                  h1: ({ node, ...props }) => <h1 className="text-sm font-black my-2.5 text-[var(--accent-primary-text)] bg-[var(--accent-primary-soft)] p-2 rounded-xl border border-[var(--accent-primary-border)] font-sans" {...props} />,
-                  h2: ({ node, ...props }) => <h2 className="text-xs font-extrabold my-2 text-[var(--accent-primary-text)] border-b border-[var(--border-subtle)] pb-1 font-sans" {...props} />,
-                  h3: ({ node, ...props }) => <h3 className="text-xs font-bold my-1.5 text-[var(--heading-color)]" {...props} />,
-                  strong: ({ node, ...props }) => <strong className="font-bold text-[var(--heading-color)]" {...props} />,
-                  p: ({ node, ...props }) => <p className="my-1.5 leading-relaxed text-[var(--heading-color)]" {...props} />,
+                  h1: ({ node, ...props }) => <h1 className="text-sm font-semibold my-2.5 text-[var(--heading-color)] border-b border-[var(--border-subtle)] pb-1.5 font-sans" {...props} />,
+                  h2: ({ node, ...props }) => <h2 className="text-xs font-semibold my-2 text-[var(--heading-color)] border-b border-[var(--border-subtle)] pb-1 font-sans" {...props} />,
+                  h3: ({ node, ...props }) => <h3 className="text-xs font-semibold my-1.5 text-[var(--heading-color)]" {...props} />,
+                  strong: ({ node, ...props }) => <strong className="font-semibold text-[var(--heading-color)]" {...props} />,
+                  p: ({ node, ...props }) => <p className="my-1.5 leading-relaxed text-[var(--text-primary)]" {...props} />,
                   ul: ({ node, ...props }) => <ul className="list-disc pl-5 my-2 space-y-1" {...props} />,
                   ol: ({ node, ...props }) => <ol className="list-decimal pl-5 my-2 space-y-1" {...props} />,
                   code: ({ node, inline, ...props }: any) =>
                     inline ? (
-                      <code className="px-1 py-0.5 rounded bg-[var(--bg-input)] font-mono text-[11px] border border-[var(--border-subtle)]" {...props} />
+                      <code className="px-1 py-0.5 rounded bg-[var(--bg-surface)] font-mono text-[11px] border border-[var(--border-subtle)]" {...props} />
                     ) : (
-                      <code className="block p-3 rounded-xl bg-[var(--bg-input)] font-mono text-[11px] overflow-x-auto border border-[var(--border-subtle)] my-2" {...props} />
+                      <code className="block p-3 rounded-lg bg-[var(--bg-surface)] font-mono text-[11px] overflow-x-auto border border-[var(--border-subtle)] my-2" {...props} />
                     ),
                 }}
               >

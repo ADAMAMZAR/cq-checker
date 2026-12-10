@@ -11,7 +11,7 @@ interface ThemeContextValue {
 }
 
 const ThemeContext = createContext<ThemeContextValue>({
-  theme: "dark",
+  theme: "light",
   toggle: () => {},
   setTheme: () => {},
 });
@@ -26,7 +26,7 @@ export default function ThemeProvider({ children }: { children: React.ReactNode 
       const attr = document.documentElement.getAttribute("data-theme");
       if (attr === "light" || attr === "dark") return attr;
     }
-    return "dark";
+    return "light";
   });
   const [mounted, setMounted] = useState(false);
 
@@ -38,7 +38,7 @@ export default function ThemeProvider({ children }: { children: React.ReactNode 
   useEffect(() => {
     if (!mounted) return;
     document.documentElement.setAttribute("data-theme", theme);
-    localStorage.setItem("theme", theme);
+    localStorage.setItem("gpo_theme", theme);
   }, [theme, mounted]);
 
   const toggle = () => setThemeState(prev => (prev === "dark" ? "light" : "dark"));
